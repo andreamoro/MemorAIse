@@ -1,0 +1,10 @@
+MemorAIse.db*
+MemorAIse-*.db*
+MemorAIse.project*.toml
+models/
+backups/
+.venv/
+server.log
+__pycache__/
+.pytest_cache/
+state/

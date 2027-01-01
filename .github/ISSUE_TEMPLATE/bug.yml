@@ -1,0 +1,20 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: Please take out passwords, tokens and private texts, also from pictures.
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: Version of MemorAIse!, description: Setup and the dashboard show it}
+    validations: {required: true}
+  - type: input
+    id: system
+    attributes: {label: System, placeholder: "Server on Ubuntu 24.04, agent on macOS 15"}
+  - type: input
+    id: agent
+    attributes: {label: Agent and its version, placeholder: Claude Code 2.1}

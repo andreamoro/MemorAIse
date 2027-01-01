@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Idea or question
+    url: https://github.com/andreamoro/MemorAIse/discussions
+    about: Please leave ideas, wishes and questions in the discussions. Issues are only for bugs
+  - name: Security problem
+    url: https://github.com/andreamoro/MemorAIse/security/advisories/new
+    about: Please report it here, so that only the maintainer can read it

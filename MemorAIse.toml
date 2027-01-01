@@ -1,0 +1,42 @@
+# MemorAIse settings. Restart the server after a change.
+# Projects and their tokens are not here: create them in the dashboard.
+
+[server]
+host = "127.0.0.1"          # "0.0.0.0" accepts the local network
+port = 7400                 # one fixed port, or a range such as "7400-7410": the first free one is used
+
+[storage]
+database = "MemorAIse.db"   # setup puts it in your user data folder. To move it later, run the setup
+
+[backup]                    # automatic copies of the database
+times = ["03:00"]           # when, by this computer's clock. Twice a day: ["12:30", "23:00"]. Never: []
+days = []                   # only on these days, such as ["sunday"]. [] = every day
+keep_days = 5               # older copies are deleted, also those from before an update, but never the newest of each
+folder = "backups"          # a relative path starts from the database's folder. For another disk or a NAS, give a folder on it
+                            # that you made there, such as "/mnt/nas/MemorAIse": if the disk is away, you are warned
+
+[work]                      # who is building what
+claim_days = 3              # a claim without activity for this long expires, and others may take the work
+
+[update]
+repository = "https://github.com/andreamoro/MemorAIse.git"      # the git repository that update.sh gets new versions from
+
+[text_model]                # Ministral 3 3B, which writes drafts and names in Reduce topics. Setup asks for it
+program = ""                # the llama.cpp program that runs it, such as "/usr/local/bin/llama-server". "" = none.
+                            # The server then downloads the model once, 2.15 GB, to models/text in the program's folder
+
+[lance]                     # for testing: a second copy of all entries in Lance, to compare its search with SQLite's
+enabled = false             # true installs LanceDB at the next start, about 500 MB
+folder = "lance"            # a relative path starts from the database's folder
+
+[search]
+vectors = true              # false = search by words only
+
+# An OpenAI-compatible embeddings server, such as llama-server. "" = none. Setup asks for it.
+embedding_url = ""
+embedding_model = "embeddinggemma"   # a name for its model; change it when you switch models
+embedding_timeout = 10      # seconds
+
+# A small multilingual model that takes over when that server is off or down. Fetched once, 135 MB.
+built_in_model = true
+built_in_url = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78"

@@ -421,7 +421,7 @@ def edit(c, project, topic=""):
     fixed = {"project": project} | ({"topic": topic} if topic else {})
     return ask("Add entry", "Add entry",
         runs("save", {"conflict": "This entry was changed in the meantime. Close this and open it again."}, **fixed, replaces=None) | {"data-part": "existing", "data-on": "topic kind how"},
-        not topic and titled("Topic", name_list("topic", "a topic", sorted(e["topic"] for e in d["entries"]), ""), small("Short and stable. Each topic has one current entry.")),
+        not topic and titled("Topic", topic_list(c, project, "topic", ""), small("Short and stable. Each topic has one current entry.")),
         h.div("#existing", aria_live="polite"),
         h.div(".pair.fields")[
             h.label["Kind", choice(KINDS.items(), kind, name="kind", data_shows=True), (h.span(".soft", data_for=k, hidden=k != kind)[text] for k, text in hints.items())],
@@ -680,6 +680,14 @@ def all_areas(c, project):
     return c.get("entries", project=project)["all_areas"]
 
 
+def topic_list(c, project, name, value, first=()):
+    """What every dropdown offers to put something under: all topics of the project, also those that only open questions or imported items have so far, and a new one. Those in first stand above the others.
+    Beside each stands what it holds already, as what comes there is compared with that."""
+    asked = {q["topic"]: "open question" for q in c.get("questions", project=project)["open"]}
+    there = dict.fromkeys((i["topic"] for i in c.get("proposals", project=project)["items"])) | asked | {e["topic"]: "has a current entry" for e in c.get("entries", project=project)["entries"]}
+    return name_list(name, "a topic", dict.fromkeys([*first, *sorted(there)]), value, notes={k: v for k, v in there.items() if v})
+
+
 REPLACED = "Replaced the current entry. The version before is in its history."
 
 
@@ -730,7 +738,7 @@ def chosen(project, after):
     if after.get("action") == "mark-important":                       # one click on a star is undone by another
         return "ids" in sent and h.p(role="status")[f"Marked {count(len(sent['ids']), 'item')} as important. ", a["changed"] and button("Undo", runs("mark-important", project=project, of=sent["of"], ids=a["changed"], important=False), ".link")]
     if after.get("action") == "settle-doubles":
-        return h.p(role="status")[f"Undone. {count(a['back'], 'item')} {'is' if a['back'] == 1 else 'are'} back as before." if "back" in a else [f"Removed {count(len(a['gone']) - len(a['made']), 'duplicate')}. ", a["stay"] > 0 and f"{count(a['stay'], 'topic')} {'has' if a['stay'] == 1 else 'have'} one text now, and {'waits' if a['stay'] == 1 else 'wait'} for you to keep or drop. ", button("Undo", runs("settle-doubles", project=project, undo=a), ".link")]]
+        return h.p(role="status")[f"Undone. {count(a['back'], 'item')} {'is' if a['back'] == 1 else 'are'} back as before." if "back" in a else [f"Removed {count(len(a['gone']) - len(a['made']), 'duplicate')}. ", a["stay"] > 0 and f"{count(a['stay'], 'topic')} {'has' if a['stay'] == 1 else 'have'} one text now, and {'waits' if a['stay'] == 1 else 'wait'} for you to keep or drop. ", a.get("differ", 0) > 0 and [f"{a['differ']} of them {'is' if a['differ'] == 1 else 'are'} on a topic that holds something else already: see ", h.a(href=project_link(project, "questions&clash"))["Clashes"], ". "], button("Undo", runs("settle-doubles", project=project, undo=a), ".link")]]
     if after.get("action") == "own-topics":
         return brought_in(project, a)
     if after.get("action") == "edit-proposal" and sent.get("replaces") and a.get("entries"):
@@ -811,8 +819,8 @@ def doubles_tab(c, p, after):
             entry and several and h.input(type="hidden", name=f"entry-{key}", value=entry["topic"]),
             h.div(".two.versus")[entry and h.div[h.div(".soft")["Current entry", several and [" on ", entry["topic"]]], h.p(".text")[entry["content"]]],
                 (h.div[several and h.div[h.b[i["topic"]]], h.p(".text")[marked(i["content"], own if i is not longest or g["doubts"] else [])], soft(found_in(i["found"], when(i["created_at"], "day"))),
-                    not entry and button("Use only this one", {"data-set": json.dumps({f"text-{key}": i["content"]} | ({f"topic-{key}": i["topic"]} if len(g["topics"]) > 1 else {}))}, ".link")] for i in items)],
-            len(g["topics"]) > 1 and h.label["Topic for the text that stays", choice([(x, x) for x in g["topics"]], g["topics"][0], name=f"topic-{key}")],
+                    not entry and button("Use only this one", {"data-set": json.dumps({f"text-{key}": i["content"]} | {f"topic-{key}": i["topic"]})}, ".link")] for i in items)],
+            not entry and h.div(".fields")[titled("Topic for the text that stays", topic_list(c, project, f"topic-{key}", g["topics"][0], g["topics"]))],
             h.p(".note")[says] if entry else with_rewrite(c, project, h.label[says, h.textarea(name=f"text-{key}", rows=str(min(12, 2 + g["text"].count("\n") + len(g["text"]) // 90)), maxlength=8000)[g["text"]]], f"text-{key}")]
     doubts, unsure, changed = (sum(x) for x in zip(*((bool(g["doubts"]) and g["sure"], not g["sure"], g["changed"]) for g in groups)))
     several = len(groups) > c.size
@@ -865,7 +873,7 @@ def merge_proposals(c, project, ids):
     asks = some[0]["kind"] == "question"
     return ask("Merge into one", "Save and keep", runs("edit-proposal", project=project, id=some[0]["id"], keep=True, drop=[i["id"] for i in some[1:]], waiting=True, **({"kind": "question"} if asks else {})) | {"data-part": "suggested_text", "data-on": "use"},
         [h.input(type="hidden", name="ids", value=str(i["id"]), data_list=True) for i in some],
-        h.div(".pair.fields")[titled("Topic", name_list("topic", "a topic", [some[0]["topic"]], some[0]["topic"])), titled("Area", name_list("area", "an area", all_areas(c, project), areas[0] if areas else "", "No area"))],
+        h.div(".pair.fields")[titled("Topic", topic_list(c, project, "topic", some[0]["topic"], [some[0]["topic"]])), titled("Area", name_list("area", "an area", all_areas(c, project), areas[0] if areas else "", "No area"))],
         not asks and h.label["Kind", choice(KINDS.items(), some[0]["kind"], name="kind")],
         suggested_text(c, project, ids, waiting=True, now=True, content="\n".join(i["content"] for i in some), reason=one_reason([i["reason"] for i in some])),
         text="Your text is kept, and the others go to Dropped imports.")
@@ -900,7 +908,7 @@ def edit_proposal(c, project, id, replaces=()):
         raise c.problems("Somebody chose from these in the meantime. Reload the page.")
     return h.div(".opened")[h.form(runs("edit-proposal", project=project, id=id, keep=True) | {"data-part": "proposed_on", "data-on": "topic kind", "data-keeps": True}, aria_label=f"Edit {i['topic']}")[
         h.div(".pair.fields")[
-            titled("Topic", name_list("topic", "a topic", sorted({e["topic"] for e in c.get("entries", project=project)["entries"]} | {i["topic"]}), i["topic"])),
+            titled("Topic", topic_list(c, project, "topic", i["topic"])),
             titled("Area", name_list("area", "an area", all_areas(c, project), i["area"], "No area"))],
         h.label["Kind", choice(FOUND_KINDS.items(), i["kind"], name="kind")],
         proposed_on(c, project, i["topic"], i["kind"], replaces),

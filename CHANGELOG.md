@@ -10,8 +10,10 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 - An agent whose connector is too old can't use the server any more until it is updated. It tells you so, with the command to run. Nothing it tried to save is lost silently: it hears that it wasn't saved, and to save it again after the update.
 - Each release decides which connectors it still accepts (`OLDEST` in `server.py`), because most releases change nothing between agent and server, while a single one can. This one accepts 0.67.0 and newer. Since 0.67.0 a computer updates itself, and it still does so when it is refused. So you see the message only on computers with 0.66.0 or older, or where the update failed.
 - The connector tells the server its own version.
+- On the list of duplicates, the text that stays can get any topic of the project, or a new one. Before, only the topics of its group were offered. If the topic holds something else already, nothing is replaced: the text waits under **Clashes**, and the page says so.
 
 ### Changed
+- The topic dropdowns for a new entry, for an imported item, and for merging imported items offer all topics, also those that only open questions or imported items have so far. Beside each stands whether it has a current entry or an open question.
 - If a computer has to be updated, an agent in the middle of its work hears it only with your next message, when the computer has tried to update itself.
 
 ## [0.75.0] - 2027-01-01

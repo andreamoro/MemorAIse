@@ -2912,9 +2912,9 @@ def near_units(con, units, vector, limit, shares):
 
 
 def settle_doubles(d, me):
-    """d["ids"]: the groups, such as "12-15", and for each d["text-12-15"], the text that the person saw or wrote. One item with that text goes on waiting, under d["topic-12-15"] if they had several topics. Without a text none does, because the current entry says it.
+    """d["ids"]: the groups, such as "12-15", and for each d["text-12-15"], the text that the person saw or wrote. One item with that text goes on waiting, under d["topic-12-15"], any topic or a new one. Without a text none does, because the current entry says it.
     The others are dropped, so they can be brought back, and d["undo"], what this returned, does that at once."""
-    t, gone, made, stay = with_table(d), [], [], 0
+    t, gone, made, kept = with_table(d), [], [], []
     if undo := d.get("undo"):
         with db(write=True) as con:
             still_waiting(con, t, undo["made"])
@@ -2929,9 +2929,7 @@ def settle_doubles(d, me):
     with db(write=True) as con:
         for key in d["ids"]:
             rows, text = still_waiting(con, t, [int(i) for i in key.split("-")]), d.get(f"text-{key}", "").strip()
-            topic = d.get(f"topic-{key}") or rows[0]["topic"]
-            if topic not in {r["topic"] for r in rows}:
-                raise ToolError("Choose one of the topics that these items have.")
+            topic = slug(d.get(f"topic-{key}") or rows[0]["topic"])
             keep = next((r for r in rows if r["content"].strip() == text and r["topic"] == topic), None)
             if text and not keep:                       # all that somebody wrote goes to the dropped ones, so nothing is lost
                 kind = "decision" if any(r["kind"] == "decision" for r in rows) else rows[0]["kind"]
@@ -2944,12 +2942,16 @@ def settle_doubles(d, me):
             why = f"The current entry on {d.get(f'entry-{key}') or topic} says it already" if not text else f"Merged into one text on {topic}" if not keep else f"Another text on {topic} says it already"
             drop = [r["id"] for r in rows if not keep or r["id"] != keep["id"]]
             con.executemany(f"UPDATE {t}_proposals SET state='dropped', dropped=? WHERE id=?", [(why, i) for i in drop])
-            gone, stay = gone + drop, stay + bool(text)
+            gone += drop
+            if text:
+                kept.append(keep["id"] if keep else made[-1])
+        there = what_is_there(con, t)                   # nothing that is current changes here. What differs from it waits under Clashes
+        differ = sum(there(con.execute(f"SELECT * FROM {t}_proposals WHERE id=?", (i,)).fetchone()) in ("differs", "asked", "answered") for i in kept)
         memory = int(t.split("_")[1])                   # a text made here was in the search, as parts
         items = json.loads(con.execute("SELECT items FROM doubles WHERE memory_id=?", (memory,)).fetchone()[0])
         items |= {str(r["id"]): exactly(r["topic"], r["kind"], r["content"]) for i in made for r in con.execute(f"SELECT * FROM {t}_proposals WHERE id=?", (i,))}
         con.execute("UPDATE doubles SET items=? WHERE memory_id=?", (json.dumps(items), memory))
-    return {"gone": gone, "made": made, "stay": stay}
+    return {"gone": gone, "made": made, "stay": len(kept), "differ": differ}
 
 
 def drop_true_doubles():

@@ -417,7 +417,8 @@ The list is made when you choose that button, and stored. It stays as it is, als
 - The longest text stays. A sentence that only another one has is added to it and marked.
 - If two texts may contradict each other, they come first, with a warning. Leave only what counts.
 - You can change each text, or choose **Use only this one**. What has no tick stays as it is.
-- Items that say the same under different topics, such as `robots` and `robots-txt`, are one group marked **Different topics**. Choose which topic the text gets. If they are only about the same thing, the group has no tick, and is at the end of the list.
+- Items that say the same under different topics, such as `robots` and `robots-txt`, are one group marked **Different topics**. If they are only about the same thing, the group has no tick, and is at the end of the list.
+- Under **Topic for the text that stays**, choose any topic of the project, or **Create new**. If that topic has a current entry or an open question, it says so beside it. Nothing is replaced then: the text waits under **Clashes**, where you compare the two.
 - If a text or the current entry changed after the search, the group says **Changed since**. It can't be settled until you look again, because what it suggests was made from the old text.
 
 ![What goes and what stays](images/say-the-same.png)

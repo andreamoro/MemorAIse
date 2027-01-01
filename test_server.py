@@ -1936,7 +1936,13 @@ def test_the_same_under_other_topics(tmp_path):
         assert "Compare them" not in h.html("same_ones", project="crawler", ids=[10**6])[1]
         alone = page(f"doubles&{key}"); assert alone.count('name="ids"') == alone.count(" checked") == 1 and "Back to the Decision tree" in alone and "Back to the Decision tree" not in page("doubles")
         key = "-".join(map(str, g["ids"])); text = page("doubles"); assert "Different topics" in text and f'name="topic-{key}"' in text and " checked" in text
-        assert "one of the topics" in ui("settle-doubles", ids=[key], **{f"text-{key}": g["text"], f"topic-{key}": "other"})["error"]
+        # any other topic, also a new one. One that holds something keeps it, and the text waits under Clashes
+        was = sorted((i["topic"], i["content"]) for i in ui("proposals")["items"]); done = ui("settle-doubles", ids=[key], **{f"text-{key}": g["text"], f"topic-{key}": "Robots  Rules"}); assert done["differ"] == 0 and ("robots-rules", g["text"]) in [(i["topic"], i["content"]) for i in ui("proposals")["items"]]; ui("settle-doubles", undo=done)
+        h.call(a, "save", topic="rules", content="Be polite"); httpx2.post(f"http://127.0.0.1:{h.port}/questions/crawler", json={"topic": "log-in", "question": "Does the crawler log in to shops?"}, headers={"Authorization": f"Bearer {a[1]}"})
+        text = page("doubles"); assert all(f'data-name="{x}"' in text for x in ("robots", "robots-txt", "storage", "rules", "log-in")) and "has a current entry" in text and "open question" in text and "Create new" in text
+        done = ui("settle-doubles", ids=[key], **{f"text-{key}": g["text"], f"topic-{key}": "rules"}); assert done["differ"] == 1 and h.call(a, "read", topic="rules")["entry"]["content"] == "Be polite" and next(i for i in ui("proposals")["items"] if i["topic"] == "rules")["there"] == "differs"
+        told = h.html("page", path="crawler", tab="doubles", after={"action": "settle-doubles", "sent": {}, "answer": done})[1]; assert "1 of them is on a topic that holds something else already" in told and "questions&amp;clash" in told
+        ui("settle-doubles", undo=done); assert sorted((i["topic"], i["content"]) for i in ui("proposals")["items"]) == was
         before = [(i["topic"], i["content"]) for i in ui("proposals")["items"]]; done = ui("settle-doubles", ids=[key], **{f"text-{key}": g["text"], f"topic-{key}": "robots-txt"})
         assert [(i["topic"], i["content"]) for i in ui("proposals")["items"] if i["topic"].startswith("robots")] == [("robots-txt", g["text"])] and found() == []
         ui("settle-doubles", undo=done); assert sorted((i["topic"], i["content"]) for i in ui("proposals")["items"]) == sorted(before)

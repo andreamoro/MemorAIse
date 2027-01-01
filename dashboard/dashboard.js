@@ -252,7 +252,7 @@ const DO = {
     document.getElementById(root.dataset.part).textContent = b.dataset.load;
     await part(root); first(document.getElementById(root.dataset.part)?.closest("[data-step]"));
   },
-  set: b => { const root = b.closest("[data-part]") ?? b.closest("[data-values]"); for (const [k, v] of Object.entries(JSON.parse(b.dataset.set))) root.querySelector(`[name="${k}"]`).value = v; if (b.dataset.at) history.pushState(null, "", b.dataset.at); if (!("part" in root.dataset)) return; const top = b.closest("[data-top]")?.dataset.top; return part(root).then(() => top && toTop(top)); },
+  set: b => { const root = b.closest("[data-part]") ?? b.closest("[data-values]"); for (const [k, v] of Object.entries(JSON.parse(b.dataset.set))) { const field = root.querySelector(`[name="${k}"]`), list = field.closest(".named"); if (list) list.set(v); else field.value = v; } if (b.dataset.at) history.pushState(null, "", b.dataset.at); if (!("part" in root.dataset)) return; const top = b.closest("[data-top]")?.dataset.top; return part(root).then(() => top && toTop(top)); },
   draft: async b => {                                      // the text model writes what the option stands for. Without it the option itself is filled in
     const says = b.closest("dialog").querySelector("[data-drafting]"), field = b.closest("dialog").querySelector(`[name=${b.dataset.field}]`), was = field.value;
     says.textContent = " " + b.dataset.draft;

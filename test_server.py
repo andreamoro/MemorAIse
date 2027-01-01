@@ -4049,6 +4049,13 @@ def test_without_any_search_model_nothing_waits_for_one(hub):
     assert "Search goes by words only" in page("settings&models") and "Matching words only" in hub.html("entries", project="crawler", query="queue")[1]
 
 
+def test_settings_lead_to_memoraise_on_github(hub):
+    """Its own repository, apart from the one that the project is connected to. Only the version goes into the form."""
+    page = hub.html("page", {"version": "1.2.3"}, path="crawler", tab="settings&about")[1]
+    for x in ("", "/discussions", "/issues/new?template=bug.yml&amp;version=1.2.3"): assert f'href="https://github.com/andreamoro/MemorAIse{x}"' in page, page
+    assert page.count('rel="noreferrer"') == 3 and "crawler" not in "".join(re.findall(r'href="https://[^"]*"', page))
+
+
 def test_moving_entries_between_areas(hub):
     ids = [hub.call(hub.a, "save", topic=t, content=t, area=a)["id"] for t, a in (("one", "web"), ("two", ""), ("three", "web"))]
     old = hub.call(hub.a, "save", topic="old", content="x", area="web")["id"]

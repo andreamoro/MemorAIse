@@ -2136,7 +2136,8 @@ def suggested_text(c, project, ids=(), use="*", content="", reason="", changed="
 
 
 TOPIC_LISTS = {"merge": "Merge into one topic", "area": "Group in an area", "clear": "Clearer texts", "apart": "Left as they are"}
-SETTINGS = {"brief": "Brief", "github": "GitHub", "topics": "Topics", "models": "Local models", "import": "Import", "computers": "Computers", "more": "More"}
+SETTINGS = {"brief": "Brief", "github": "GitHub", "topics": "Topics", "models": "Local models", "import": "Import", "computers": "Computers", "more": "More", "about": "About MemorAIse!"}
+HOME = "https://github.com/andreamoro/MemorAIse"
 
 
 def settings_tab(c, p, after):
@@ -2151,8 +2152,15 @@ def settings_tab(c, p, after):
         return [h.h2["Navigation bar"], hide_start(c), soft("For all projects, in this browser."),
             admin and [h.h2["Delete project"], h.p["Deletes the project's memory, with every entry and its history, and makes the project files stop working. Other projects aren't affected."],
             button("Delete this project", opens("delete", project=name), ".danger")]]
+    def about():
+        version = c.browser.get("version") or ""
+        out = lambda address, text, says: h.div[h.a(href=HOME + address, target="_blank", rel="noreferrer")[text], soft(says)]
+        return [h.p["You use version ", h.b[version], ". MemorAIse! is open source."] if version else None, h.div(".panel")[
+            out("", "MemorAIse! on GitHub", "The code, new versions and the guide."),
+            out("/discussions", "Discussions", "For questions and ideas."),
+            out(f"/issues/new?template=bug.yml&version={quote(version)}", "Report a bug", "Opens a form on GitHub with your version filled in. Nothing else is sent. It is public, so leave out passwords, tokens and private texts.")]]
     part = {"brief": lambda: edit_brief(p, after), "github": github, "topics": lambda: topics_tab(c, p, after), "import": lambda: [h.h2["From a file"], import_file(c, name), h.h2["From an agent"], from_agent(c, p)], "models": lambda: [h.p["They run on the server's computer, and all projects share them."], models(c)],
-            "computers": lambda: [computers(c, name), button([icon("computer"), "Change this in Access"], goes("#/?access"))], "more": more}[now]
+            "computers": lambda: [computers(c, name), button([icon("computer"), "Change this in Access"], goes("#/?access"))], "more": more, "about": about}[now]
     chosen = f"topics&{next((v for v in TOPIC_LISTS if v in c.rest.split('&')), 'merge')}" if now == "topics" else now
     menu = [x for key, label in SETTINGS.items() for x in [(key, label, None), *((f"topics&{v}", part_, None) for v, part_ in TOPIC_LISTS.items() if key == now == "topics")]]         # the lists of the topics stand below them, so that there is one menu
     return sided(views(name, "settings", chosen, menu), part())

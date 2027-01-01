@@ -4,8 +4,14 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.76.2] - 2027-01-01
+
+### Added
+- A project's Settings have a part **About MemorAIse!**, with your version and links to MemorAIse! on GitHub, its discussions and the form to report a bug. The form opens with the version filled in, and nothing else is sent.
+
 ### Changed
 - The introduction video plays inside the README on GitHub.
+- New pictures of the page with the duplicates and of most parts of the Settings in the guide.
 
 ## [0.76.1] - 2027-01-01
 

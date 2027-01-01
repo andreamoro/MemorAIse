@@ -593,6 +593,8 @@ Its parts are in the menu on the left, and each has its own address.
 
 ![Deleting a project](images/delete-project.png)
 
+**About MemorAIse!:** your version, and links to MemorAIse! on GitHub, its discussions and the form to report a bug. This has nothing to do with the repository that you connect under **GitHub**.
+
 ### Reduce topics
 
 Agents often save the same thing under different topics, such as `ticket-priority` and `priority-levels`. **Topics** in the project's [Settings](#settings) says how many there are. When you open it, the local AI compares them all and suggests what could be merged or grouped. That is the model that also does the search by meaning. No entry changes before you accept a suggestion.

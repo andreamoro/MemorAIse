@@ -59,10 +59,6 @@ The difference is in who has the last word when agents don't agree, need an answ
 | AI Context Flow | ? | ? | 🟡 you can go back a version | ? | ? |
 | Agent Memory for Paseo | 🟡 if the agent says what it replaces | 🟡 if it names a replaced one | 🟡 you can undo a save | ? | ? |
 
-**An example.** This morning, the agent on your laptop moved the project to DuckDB. Tonight, a session still open on your desktop tries to save "tune FalkorDB". A memory that only adds now holds both, and the next agent gets whichever its search ranks higher. MemorAIse! refuses the second save, gives that agent the newer decision, and shows you the versions side by side. If more agents disagree, they are all on the same card, and you choose once.
-
-![Four versions of a decision on one card, waiting for you to choose](docs/images/conflicts.png)
-
 ## Next to ai-memory, the closest one
 
 ai-memory records your sessions by itself, supports more than 20 agents and does much that MemorAIse! doesn't. The two answer different questions: what happened, and what holds now.

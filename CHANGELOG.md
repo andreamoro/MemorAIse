@@ -4,6 +4,9 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+- The comparison no longer repeats the example and the picture that the README has.
+
 ## [0.76.2] - 2027-01-01
 
 ### Added

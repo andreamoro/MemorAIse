@@ -14,4 +14,5 @@
 - **The Work page says that nothing came from a computer yet:** run the connect command again there, in the project's folder. The project must be a git repository.
 - **An agent's question isn't on the Questions page:** run the connect command again on that computer, in the project's folder. If the question has no line that starts with `Open question`, the agent didn't mark it. Ask it to.
 - **"MemorAIse! needs you to connect this folder again":** the project file in that folder is an old one, or its access was removed. Run the command that the message shows, in that folder. An open agent then works again by itself, or the command tells you to restart it.
+- **"Not done: too old", or "the server accepts ... or newer":** the agent's connector has to be updated. Run the command that the message shows, and restart the agent. [More on that](faq.md#why-does-my-agent-say-that-it-is-too-old)
 - **An agent shows no MemorAIse tools:** open it in a folder that has `MemorAIse.project.toml`, or below one. If the file still has its downloaded name, with the project and the computer in it, run the connect command there.

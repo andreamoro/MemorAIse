@@ -88,6 +88,10 @@ After an update of the server, the connected folders are brought up to date by t
 
 Also if the server's address or port changed, and if an agent misses something that this help describes. Running it once too often does no harm: it then says that all is up to date.
 
+## Why does my agent say that it is too old?
+
+Its connector on that computer is from a version that the server no longer accepts, so it can't read or save anything. Run the command that the agent shows, once in any connected folder on that computer. If the agent still says so, restart it. Then ask it to save again what it couldn't save. Questions that it asked you in the meantime are on the Questions page. [More on that](connect-agents.md#updates-reach-the-folders-by-themselves)
+
 ## What is the difference between a topic and an area?
 
 A **topic** is one subject, such as `database`, and has only one current entry. A new decision on it replaces the old one. An **area** is a part of the project, such as `storage`, and holds as many topics as you like. It works like a folder: moving a topic to another area changes nothing in what it says. An entry without an area applies to the whole project. [More on areas](daily-use.md#what-an-entry-is)

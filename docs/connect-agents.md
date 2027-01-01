@@ -84,6 +84,8 @@ Each folder keeps the agents that you chose. Folders that were moved or deleted 
 
 A computer with 0.66.0 or older needs the connect command one last time, in any connected folder.
 
+**An agent that is too old can't use the server until it is updated.** It tells you so, with the command to run, and saves nothing until then. Since 0.76.0 the server refuses 0.66.0 and older. Newer ones all work, however many versions behind they are, because most versions change nothing between agent and server. When one does, the server refuses the versions before it. A refused computer still updates itself if it can, and then you only restart the agents that are open.
+
 ## When the server's IP address changes
 
 A new router often gives the server another address. The computers don't depend on it. The connect command shown in the dashboard uses the IP address, because that always works for the first contact. The connector then looks for the server's name in the local network, such as `fedora.local`. If the name leads to the same server, the project file keeps it, and also the last IP address for a day when the name doesn't work. The connect command says at its end which of the two it uses.

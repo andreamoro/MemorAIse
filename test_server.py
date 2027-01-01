@@ -116,7 +116,7 @@ built_in_url = "http://127.0.0.1:{EMBED_PORT}"
                 return answer(await c.call_tool(tool, args))
     def call(self, *a, **k): return asyncio.run(self.acall(*a, **k))
     def status(self, path, headers):
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/mcp/{path}", b"{}", {"Content-Type": "application/json"} | headers)
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/mcp/{path}", b"{}", {"Content-Type": "application/json", "X-MemorAIse-Connector": VERSION} | headers)
         try: return urllib.request.urlopen(req).status
         except urllib.error.HTTPError as e: return e.code
 
@@ -2301,7 +2301,7 @@ def test_scan_starts_by_itself(hub, github):
 
 def test_report_access_and_bad_input(hub, two, tmp_path):
     def send(name, body, token):
-        try: return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{hub.port}/git/{name}", body, {"Authorization": f"Bearer {token}"})).status
+        try: return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{hub.port}/git/{name}", body, {"X-MemorAIse-Connector": VERSION, "Authorization": f"Bearer {token}"})).status
         except urllib.error.HTTPError as e: return e.code
     assert send("crawler", b"{}", "wrong") == 401 and send("another", b"{}", hub.a[1]) == 403
     good = {"clone": "c", "repo": "r", "here": "x", "folder": "f", "fixed": [], "branches": []}
@@ -2752,14 +2752,14 @@ def connect_py():
     return connect
 
 
-DECIDED = "7a68693743f24a75"
+DECIDED = "d598db0efec8a68b"
 
 
 def test_agents_ask_for_the_update(hub, tmp_path):
     """The agent hears that the connect command has to run again: at each start, and once in an open session. A connect.py that knows nothing of updates passes it on too."""
     files = [HERE / "connect.py", *sorted((HERE / "agents").glob("*.py"))]
     now = hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()[:16]
-    assert now == DECIDED, f"connect.py or an agent's file changed. If people have to run the connect command again for it, add a line to NEWS in connect.py. Then put the new hash in DECIDED: {now}"
+    assert now == DECIDED, f"connect.py or an agent's file changed. Put the version of this release in VERSION in connect.py. If people have to run the connect command again for it, add a line to NEWS there. If an older one would do harm with this server or no longer work, raise OLDEST in server.py. Then put the new hash in DECIDED: {now}"
 
     home, repo = tmp_path / "home", tmp_path / "repo"; (home / "bin").mkdir(parents=True); repo.mkdir(); url = f"http://127.0.0.1:{hub.port}"
     (home / "bin/vibe").write_text("#!/bin/sh\n"); (home / "bin/vibe").chmod(0o755)
@@ -2786,6 +2786,67 @@ def test_agents_ask_for_the_update(hub, tmp_path):
         given = hub.call(hub.a, "get_context"); assert asks(given["update"]) and given["brief"].startswith("A crawler.") and ("has to be updated" in given["brief"]) == (news is None)
         assert "has to be updated" not in hub.ui("open", project="crawler")["brief"]["content"] and "update" not in hub.call(hub.b, "get_context")      # nobody else's concern
         run(); assert hook("message") == "" and quiet(hook("start"))
+
+
+def test_old_connectors_are_refused(tmp_path):
+    """A connect.py before OLDEST can't use the server until it is updated. It says so everywhere, loses no question, and still updates itself if it can. The agents are stand-ins."""
+    program = tmp_path / "server"; shutil.copytree(HERE, program, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__")); text = (program / "server.py").read_text(); oldest = re.search(r'^OLDEST = "(.+)"', text, re.M)[1]
+    mine = connect_py().VERSION; newer = connect_py().newer; versions = re.findall(r"^## \[(\d[^\]]*)\]", (HERE / "CHANGELOG.md").read_text(), re.M); assert mine in versions and oldest in versions and not newer(oldest, mine)
+    class Other(Hub):
+        def start(self):
+            self.proc = subprocess.Popen([sys.executable, program / "server.py", "--config", self.config, "serve"])
+            for _ in range(100):
+                try: socket.create_connection(("127.0.0.1", self.port), 1).close(); return self
+                except OSError: time.sleep(0.1)
+            raise RuntimeError("server did not start")
+    hub = Other(tmp_path).start(); open_agent = None
+    def asks(place, body, headers={}, token=None):
+        req = urllib.request.Request(f"{url}/{place}/crawler", json.dumps(body).encode(), {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token or hub.a[1]}"} | headers)
+        try: res = urllib.request.urlopen(req)
+        except urllib.error.HTTPError as e: res = e
+        text = res.read().decode(); return res.status, json.loads(text) if text.startswith("{") else text
+    def sql(text): con = sqlite3.connect(tmp_path / "t.db"); con.execute(text); con.commit(); con.close()
+    url, listed = f"http://127.0.0.1:{hub.port}", {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    try:
+        hub.sign_in(); hub.a = hub.memory("crawler"); hub.call(hub.a, "save", topic="database", content="SQLite")
+
+        # without a version: what the last update told counts. A client without connect.py isn't concerned
+        for news, code in (("NULL", 426), ("2", 426), ("3", 200)):
+            sql(f"UPDATE tokens SET news={news}"); assert asks("mcp", listed)[0] == code and (asks("git", {"branches": []})[0] == 426) == (code == 426)
+        sql("UPDATE tokens SET news=NULL"); assert "decisions" in hub.call(hub.a, "get_context")
+        for said, code in ((oldest, 200), (mine, 200), ("0.66.9", 426), ("nonsense", 426)): assert asks("mcp", listed, {"X-MemorAIse-Connector": said})[0] == code, said
+        why = asks("mcp", listed)[1]; assert f"curl -fsSL {url}/setup.sh | bash" in why[:200] and f"irm {url}/setup.ps1 | iex" in why[:200] and "0.66.0 or older, needs " + oldest in why
+        status, told = asks("changes", {"seen": {"database": 1}}); assert status == 200 and told["version"] and [e["topic"] for e in told["changed"]] == ["MemorAIse! update"] and "SQLite" not in json.dumps(told) and "save it again" in told["changed"][0]["content"]
+        assert asks("questions", {"topic": "robots", "question": "Should the crawler read robots.txt again every day?"})[1]["status"] == "open" and asks("connected", {"add": True, "agents": []})[0] == 200
+        assert asks("mcp", listed, token="wrong")[0] == 401
+
+        # a later release that no longer accepts this connector: its tools say so, and its hooks update the computer
+        home, repo = tmp_path / "home", tmp_path / "home/code/one"; (home / "bin").mkdir(parents=True); repo.mkdir(parents=True); kit = home / ".local/share/MemorAIse"
+        (home / "bin/claude").write_text("#!/bin/sh\n"); (home / "bin/claude").chmod(0o755); env = {**{k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}, "HOME": str(home), "PATH": f"{home / 'bin'}:{os.environ['PATH']}"}
+        t = Terminal(["bash", "-c", f"curl -fsSL {url}/setup.sh | bash -s -- connect {url} claude"], repo, env); t.until("Its code is"); hub.ui("allow-computer", code=t.until("Open the").split()[0], name="Fedora", project="crawler", projects=[]); assert t.end()[0] == 0
+        def hook(what, session="s"):
+            r = subprocess.run([sys.executable, kit / "connect.py", what, "claude"], cwd=repo, env=env, input=json.dumps({"cwd": str(repo), "session_id": session}), capture_output=True, text=True); assert r.returncode == 0, r.stderr
+            return (json.loads(r.stdout or "{}").get("hookSpecificOutput") or {}).get("additionalContext", "")
+        open_agent = subprocess.Popen([sys.executable, kit / "connect.py"], cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        def saves(topic):
+            open_agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": topic, "method": "tools/call", "params": {"name": "save", "arguments": {"topic": topic, "content": "x"}}}) + "\n"); open_agent.stdin.flush(); r = json.loads(open_agent.stdout.readline())["result"]; return not r.get("isError"), r["content"][0]["text"]
+        assert "SQLite" in hook("start") and saves("first")[0]
+        hub.stop(); change = lambda f, a, b: (program / f).write_text((program / f).read_text().replace(a, b, 1))
+        change("server.py", f'\nOLDEST = "{oldest}"', '\nOLDEST = "98.0.0"'); change("connect.py", f'\nVERSION = "{mine}"', '\nVERSION = "98.0.0"'); change("CHANGELOG.md", "\n## [Unreleased]", "\n## [98.0.0] - 2099-01-01"); hub.start()
+        done, why = saves("second"); assert not done and why.startswith("Nothing was read or saved") and f"version {mine}, and the server accepts 98.0.0 or newer" in why and f"curl -fsSL {url}/setup.sh | bash` in {repo}" in why and "save it again" in why, why
+        known = (kit / "computer.json").read_text(); (kit / "computer.json").write_text("{}")             # as if connected with a downloaded file: it can't, so the user is asked
+        said = hook("message"); assert f"curl -fsSL {url}/setup.sh | bash" in said and "98.0.0 or newer is needed" in said and not hook("message"); assert "can't be read now: Nothing was read" in hook("start", "other")
+        (kit / "computer.json").write_text(known); assert hook("message") == ""                          # with its key it updates itself, without a word to the user
+        for _ in range(200):
+            if not (kit / "state/updating").exists(): break
+            time.sleep(0.1)
+        assert 'VERSION = "98.0.0"' in (kit / "connect.py").read_text()
+        said = hook("message"); assert "has just updated itself" in said and "SQLite" in said and "no longer accepts" not in said, said
+        done, why = saves("second"); assert not done and "only has to restart this agent" in why, why
+        open_agent.kill(); open_agent.wait(); open_agent = subprocess.Popen([sys.executable, kit / "connect.py"], cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); assert saves("second")[0]
+    finally:
+        if open_agent: open_agent.kill(); open_agent.wait()
+        hub.stop()
 
 
 def test_computers_update_themselves(hub, tmp_path):

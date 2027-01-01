@@ -55,6 +55,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["work"]:
 
 import datetime, hashlib, hmac, importlib.util, json, os, pathlib, platform, re, shlex, shutil, socket, subprocess, sys, textwrap, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 
+VERSION = "0.76.0"              # the release that last changed this file or one of an agent. The server refuses those before its OLDEST
 FILE = "MemorAIse.project.toml"
 FILES = "MemorAIse.project*.toml"            # also as downloaded, with the names of the project and the computer in it
 SELF = pathlib.Path(__file__).resolve()      # read here, because Python forgets it while the last calls still finish
@@ -74,6 +75,10 @@ class Unreachable(Problem):
 
 class Refused(Problem):
     """The server doesn't accept this token."""
+
+
+class TooOld(Problem):
+    """The server doesn't accept this version of the connector any more."""
 
 
 class NotPaired(Exception):
@@ -291,7 +296,7 @@ def lists_in(root):
 
 def post(path, s, place, data, headers, timeout, force=False):
     def ask(url):
-        with urllib.request.urlopen(urllib.request.Request(f"{url}/{place}/{s['project'].strip('/')}", json.dumps(data).encode(), headers), timeout=timeout) as res:
+        with urllib.request.urlopen(urllib.request.Request(f"{url}/{place}/{s['project'].strip('/')}", json.dumps(data).encode(), {**headers, "X-MemorAIse-Connector": VERSION}), timeout=timeout) as res:
             return res.read(), res.headers.get("X-MemorAIse-Server")
     url, other, told = s["url"].rstrip("/"), s.get("address", ""), None
     try:
@@ -309,6 +314,8 @@ def post(path, s, place, data, headers, timeout, force=False):
         if e.code == 401:
             raise Refused(f"MemorAIse! needs you to connect this folder again. Run `{connect_command(url)}` in {path.parent}. MemorAIse! then works here again by itself. "
                           f"The server doesn't accept its {FILE} any more: a newer file was made for this computer, or its access was removed")
+        if e.code == 426:
+            raise TooOld(too_old(path, url, e.headers.get("X-MemorAIse-Oldest") or "a newer one"))
         if e.code == 403 or not body.startswith(b"{"):
             raise Problem(f"MemorAIse! refused the request ({e.code}): {body.decode(errors='replace')[:200]}. Check {path}")
     except OSError as e:
@@ -322,6 +329,19 @@ def post(path, s, place, data, headers, timeout, force=False):
         except Exception as e:                  # only a help for later
             print(f"connect.py: the server's address was not kept: {e}", file=sys.stderr)
     return json.loads(body) if body.strip() else None
+
+
+def too_old(path, url, oldest):
+    """What to do when the server refuses this version. An agent that stays open keeps the connector that it started with, also after an update on this computer."""
+    try:
+        updated = f'\nVERSION = "{VERSION}"' not in SELF.read_text(encoding="utf-8")
+        updating = UPDATING.exists() and UPDATING.read_text() != "failed" and time.time() - UPDATING.stat().st_mtime < PAUSE
+    except OSError:
+        updated = updating = False
+    return f"Nothing was read or saved. This agent's MemorAIse! connector is version {VERSION}, and the server accepts {oldest} or newer. " + (
+        "It is updated on this computer already, so the user only has to restart this agent" if updated else
+        "It is just updating itself on this computer, so the user has to restart this agent in a minute" if updating else
+        f"The user has to run `{connect_command(url)}` in {path.parent}, and then restart this agent") + ". Tell them so now. What you wanted to save isn't saved: save it again after that"
 
 
 def connect_command(url, windows=os.name == "nt"):
@@ -1050,6 +1070,8 @@ def message_text(path, session, agent, working=False):
     try:
         news = ask_changes(path, session.get("seen", {}), 2, session.get("waiting", []))
         updating = not working and updates_itself(path, news)
+        if working:
+            without_update(news)            # it comes with the next message, if this computer can't update itself then
         closed = closed_text(news, session)
         claims, holds = claims_text(news, session, agent), holds_text(news, session, agent)
         text = closed + change_text(news, MAX_CONTEXT - 1500 - len(closed), working) + claims + holds + ("" if working else asked_text(news, session) + unclear_text(news.get("questions", []), session)) if "seen" in session else start_text(path, 2, updating=updating, session=session)       # the server was away when the session started
@@ -1495,9 +1517,13 @@ def updates_itself(path, news):
         print(f"connect.py: it could not update itself: {e}", file=sys.stderr)
         return False
     if ours:
-        news["current"].pop(UPDATE, None)
-        news["changed"] = [e for e in news["changed"] if e["topic"] != UPDATE]
+        without_update(news)
     return ours
+
+
+def without_update(news):
+    news["current"].pop(UPDATE, None)
+    news["changed"] = [e for e in news["changed"] if e["topic"] != UPDATE]
 
 
 def update_itself(path):

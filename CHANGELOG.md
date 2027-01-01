@@ -4,6 +4,16 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.76.0] - 2027-01-01
+
+### Added
+- An agent whose connector is too old can't use the server any more until it is updated. It tells you so, with the command to run. Nothing it tried to save is lost silently: it hears that it wasn't saved, and to save it again after the update.
+- Each release decides which connectors it still accepts (`OLDEST` in `server.py`), because most releases change nothing between agent and server, while a single one can. This one accepts 0.67.0 and newer. Since 0.67.0 a computer updates itself, and it still does so when it is refused. So you see the message only on computers with 0.66.0 or older, or where the update failed.
+- The connector tells the server its own version.
+
+### Changed
+- If a computer has to be updated, an agent in the middle of its work hears it only with your next message, when the computer has tried to update itself.
+
 ## [0.75.0] - 2027-01-01
 
 ### Added

@@ -3036,6 +3036,42 @@ On Windows, in PowerShell: {connect.connect_command(url, True)}
 Show only the one for this computer. Say it once in this session, and run it only if the user asks you to."""
 
 
+# The oldest connect.py that agents can still use here. Raise it in a release after which an older one would do harm or no longer work, and only then: most releases
+# change nothing between the two. test_agents_ask_for_the_update asks for that decision whenever connect.py changes. Refused ones still update themselves.
+# 0.67.0 is the first that does so. Everything since then works with this server
+OLDEST = "0.67.0"
+
+
+def connector(con, headers, computer):
+    """The version of the connect.py that asks. Before 0.76.0 it didn't say it, but it told at its last update whether it can update itself, as 0.67.0 and later can.
+    Empty for a client that connects without connect.py."""
+    said = headers.get(b"x-memoraise-connector", b"").decode("latin-1")
+    if said or not headers.get(b"user-agent", b"").startswith(b"Python-urllib"):
+        return said and (".".join(re.findall(r"\d+", said)[:3])[:20] or "0")
+    return "0.67.0" if (con.execute("SELECT max(news) FROM tokens WHERE computer_id=?", (computer,)).fetchone()[0] or 0) >= connect.ALONE else "0"
+
+
+def refusal(version, url):
+    """For a connect.py that is too old. Those before 0.76.0 show only the first 200 characters, so what to do comes first."""
+    return f"Not done: too old. Tell the user to run `{connect.connect_command(url, False)}` here (PowerShell: `{connect.connect_command(url, True)}`), then restart this agent. It has {known_as(version)}, needs {OLDEST}"
+
+
+def known_as(version):
+    return {"0": "0.66.0 or older", "0.67.0": "0.67.0 to 0.75.0"}.get(version, version)         # those that didn't say it, see above
+
+
+def only_the_update(c, seen, url):
+    """What the hooks of a refused connect.py get instead of the changes: the server's version, so that it updates itself if it can, and once in a session what to tell the user if not."""
+    text = f"""MemorAIse! no longer accepts the connector of this agent on this computer. It is version {known_as(c['too_old'])}, and {OLDEST} or newer is needed. Until it is updated, you can't read or save anything in this project's shared memory.
+At the start of your next answer, tell the user so in one or two short sentences, with the command to run in a terminal in this project's folder. One run there also updates the other connected folders on this computer. After that, they restart this agent.
+On Linux and macOS: {connect.connect_command(url, False)}
+On Windows, in PowerShell: {connect.connect_command(url, True)}
+Show only the one for this computer. Run it only if the user asks you to. What you could not save is not kept anywhere, so save it again after the update."""
+    id = f"oldest-{OLDEST}"
+    return {"closed": [], "work": [], "on_hold": [], "questions": [], "current": {connect.UPDATE: id}, "gone": [],
+            "changed": [] if seen.get(connect.UPDATE) == id else [{"id": id, "kind": "message", "topic": connect.UPDATE, "content": text, "author": "the server"}]}
+
+
 def settled_questions(con, t, ids):
     """Those of these questions that are closed, each with the current decision on its topic, or why it was dropped"""
     found = []
@@ -5409,8 +5445,8 @@ async def changed(request):
         assert isinstance(seen, dict)
     except (ValueError, KeyError, TypeError, AssertionError):
         return JSONResponse({"error": "seen must be an object"}, 400)
-    c = request.scope["memoraise"]
-    return JSONResponse({"computer": c["computer"], "version": VERSION, **await run_in_threadpool(changes, c["table"], seen, c, str(request.base_url).rstrip("/"), waiting)})
+    c, url = request.scope["memoraise"], str(request.base_url).rstrip("/")
+    return JSONResponse({"computer": c["computer"], "version": VERSION, **(only_the_update(c, seen, url) if c["too_old"] else await run_in_threadpool(changes, c["table"], seen, c, url, waiting))})
 
 
 async def reported(request):
@@ -5540,6 +5576,7 @@ def agent_files(request):
 
 class Hub:
     """/mcp/<project>, /changes/<project>, /git/<project>, /questions/<project>, /connected/<project> and /files/<project> need that project's token on every request, so removing a token is immediate.
+    A connect.py before OLDEST gets nothing there but what it needs to be updated.
     /connect/ is where a computer asks to be allowed. Everything else is the dashboard, where people sign in."""
 
     def __init__(self):
@@ -5562,6 +5599,7 @@ class Hub:
             r, earlier = con.execute(find + "t.token_hash=?", (given,)).fetchone(), None
             if not r and (earlier := con.execute("SELECT * FROM earlier_tokens WHERE token_hash=?", (given,)).fetchone()) and earlier["valid"]:
                 r = con.execute(find + "t.id=?", (earlier["token_id"],)).fetchone()
+            speaks = r and connector(con, headers, r["computer_id"])
         if kind.lower() != "bearer" or not r:
             if earlier and (earlier["refused_at"] or "")[:16] != now()[:16]:
                 with db(write=True) as con:          # the dashboard shows it, with the way to repair it
@@ -5578,7 +5616,7 @@ class Hub:
         agent, version, model = (re.sub(r"[^\w .:/@\[\]+-]", "", headers.get(b"x-memoraise-" + k, b"").decode("latin-1"))[:80] for k in (b"agent", b"version", b"model"))
         agent = re.sub(r"[^\w .-]", "", agent)[:40]
         return 200, {"table": f"memory_{r['memory_id']}", "path": r["path"], "author": Author(r["name"] + (f" ({agent})" if agent else ""), version, model),
-                     "computer": r["name"], "computer_id": r["computer_id"], "agent": agent, "place": place_of(headers), "area": area_name(urllib.parse.unquote(headers.get(b"x-memoraise-area", b"").decode("latin-1"))[:60])}
+                     "computer": r["name"], "computer_id": r["computer_id"], "too_old": speaks if speaks and connect.newer(OLDEST, speaks) else "", "agent": agent, "place": place_of(headers), "area": area_name(urllib.parse.unquote(headers.get(b"x-memoraise-area", b"").decode("latin-1"))[:60])}
 
     async def __call__(self, scope, receive, answer):
         send = answer
@@ -5591,6 +5629,11 @@ class Hub:
                 await send({"type": "http.response.start", "status": status,
                             "headers": [(b"content-type", b"text/plain"), (b"www-authenticate", b"Bearer")]})
                 await send({"type": "http.response.body", "body": found.encode()})
+                return
+            # A question is taken all the same: it says nothing to the agent, and older hooks look for the update only once their questions are sent
+            if found["too_old"] and place in ("mcp", "git"):
+                await send({"type": "http.response.start", "status": 426, "headers": [(b"content-type", b"text/plain"), (b"x-memoraise-oldest", OLDEST.encode())]})
+                await send({"type": "http.response.body", "body": refusal(found["too_old"], str(Request(scope).base_url).rstrip("/")).encode()})
                 return
             told = (b"x-memoraise-server", await run_in_threadpool(who_answers, scope))
 

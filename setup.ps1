@@ -10,7 +10,7 @@
 #       every sign-in, and whether to open its port in Windows Firewall.
 #       -AutoStart yes and -Firewall yes, or no, answer the questions beforehand. Where nobody can answer, it starts
 #       at every sign-in and the firewall stays as it is
-#       -Search says beforehand how search by meaning works: built-in (needs nothing else), llama.cpp (installs it if it is
+#       -Search says beforehand how search by meaning works: built-in (needs nothing else), none (by words only), llama.cpp (installs it if it is
 #       missing, downloads the EmbeddingGemma model and keeps it running), or the address of an embedding server that already runs
 #       -TextModel yes, or no, says beforehand whether Ministral 3 3B writes drafts in Reduce topics. It installs llama.cpp if that is
 #       missing, and the server downloads the model (2.15 GB). Where nobody can answer, there is none
@@ -238,19 +238,31 @@ function Find-Embeddings($Address) {
     }
 }
 
-# Asks how search by meaning works. Returns built-in, llama.cpp, or an address and a model name
+# Whether texts are compared by meaning at all. false means by words only
+function Test-Vectors($File) { [IO.File]::ReadAllText($File) -notmatch '(?m)^vectors\s*=\s*false' }
+
+# Writes true or false, which have no quotes
+function Set-Switch($File, $Name, $Value) {
+    [IO.File]::WriteAllText($File, [regex]::Replace([IO.File]::ReadAllText($File), "(?m)^($Name\s*=\s*)(true|false)\b", "`${1}$Value"))
+}
+
+# Asks how search by meaning works. Returns built-in, llama.cpp, none, or an address and a model name
 function Read-Search {
     $program = Find-Llama
     $running = foreach ($url in $Unasked, 'http://127.0.0.1:8080/v1/embeddings') { if (Test-Embeddings $url 'embeddinggemma') { $url; break } }
     $default = if ($running) { 3 } elseif ($program) { 2 } else { 1 }
-    $state = if ($program) { "llama.cpp is here already" } else { "This installs llama.cpp too" }
-    if (-not (Test-Path $Gguf)) { $state += '. The model is 612 MB' }
+    $state = if ($program) { ', which is here' } else { ', which this installs' }
+    if (-not (Test-Path $Gguf)) { $state += '. 612 MB' }
+    if ((Test-Path (Get-Settings)) -and -not (Test-Vectors (Get-Settings))) { $default = 4 }
+    Write-Host "`nA small AI model on this computer can compare texts by meaning. Search then`nfinds the same thing in other words too, and MemorAIse! points out overlaps`nand duplicates. It's optional."
     while ($true) {
-        switch (Read-Choice 'Search by meaning needs a model. Which one?' $default @('The built-in model. It needs nothing else',
-                "EmbeddingGemma, which finds more. $state",
-                "An embedding server that already runs$(if ($running) { ", such as the one found at $running" })")) {
+        switch (Read-Choice 'Which model should do that?' $default @('The built-in model. Finds less, but needs nothing else. 135 MB',
+                "EmbeddingGemma. Finds more, and needs llama.cpp$state",
+                "An embedding server that already runs$(if ($running) { ", such as the one found at $running" })",
+                'None. Search goes by words only, and there are no possible overlaps')) {
             1 { return 'built-in' }
             2 { return 'llama.cpp' }
+            4 { return 'none' }
             3 {
                 $answer = "$(Read-Host "Its address, such as http://192.168.1.20:8081$(if ($running) { " [$running]" })")"
                 $found = if ($answer -or $running) { Find-Embeddings $(if ($answer) { $answer } else { $running }) }
@@ -292,7 +304,7 @@ function Get-Llama {
 
 # Asks whether a text model writes drafts. Returns yes or no
 function Read-TextModel($Now) {
-    Write-Host "`nMinistral 3 3B can write drafts when you merge topics. You check each one."
+    Write-Host "`nA second model, Ministral 3 3B, can suggest clearer wording, and one text for`nseveral topics. You accept, edit or refuse. It runs on this computer too, in`nllama.cpp. It's optional: without it, you write these texts yourself."
     if (-not (Test-Path $TextGguf)) { Write-Host '  Download  2.15 GB, in the background' }
     Write-Host '  Memory    3 GB, only while it writes'
     if (-not (Find-Llama)) { Write-Host '  Also      installs llama.cpp' }
@@ -468,13 +480,13 @@ function Install-Server {
         }
 
         $chosen = $Search
-        if ($chosen -and $chosen -notin 'built-in', 'llama.cpp') {
+        if ($chosen -and $chosen -notin 'built-in', 'llama.cpp', 'none') {
             $chosen = Find-Embeddings $chosen
             if (-not $chosen) { throw "No embedding server answers at $Search, so nothing was changed" }
         }
         elseif (-not $chosen -and (Test-CanAsk)) {
             # Later the question comes back only from the menu, or if nobody ever chose and nothing answers
-            if ($new -or $AskSearch -or ((Get-Setting $settings 'embedding_url') -eq $Unasked -and -not (Test-Path $Launcher) -and -not (Test-Embeddings $Unasked 'embeddinggemma'))) { $chosen = Read-Search }
+            if ($new -or $AskSearch -or ((Get-Setting $settings 'embedding_url') -eq $Unasked -and (Test-Vectors $settings) -and -not (Test-Path $Launcher) -and -not (Test-Embeddings $Unasked 'embeddinggemma'))) { $chosen = Read-Search }
         }
         $drafts = $TextModel
         if (-not $drafts -and (Test-CanAsk) -and ($new -or $AskSearch -or (Test-Older $now '0.44.0'))) {
@@ -504,7 +516,9 @@ function Install-Server {
         elseif (Test-Path $Launcher) { Start-ScheduledTask -TaskName MemorAIse-embeddings -ErrorAction SilentlyContinue }
         if ($chosen -eq 'built-in') { Remove-Embeddings }
         if (-not (Test-Path $settings)) { Copy-Item (Join-Path $part 'MemorAIse.toml') $settings }
-        if ($chosen -eq 'built-in') { Set-Setting $settings 'embedding_url' '' }
+        if ($chosen) { Set-Switch $settings 'vectors' $(if ($chosen -eq 'none') { 'false' } else { 'true' }) }
+        if ($chosen -eq 'built-in') { Set-Switch $settings 'built_in_model' 'true' }
+        if ($chosen -in 'built-in', 'none') { Set-Setting $settings 'embedding_url' '' }
         elseif ($chosen) { Set-Setting $settings 'embedding_url' $chosen.Url; Set-Setting $settings 'embedding_model' $chosen.Name }
         if (-not $new -and (Test-Older $now '0.38.1')) {                      # before that the default was 7 days
             $text = [IO.File]::ReadAllText($settings)
@@ -558,7 +572,7 @@ function Install-Server {
     $written = if ((Get-Place 'x') -ne $Folder) { '%APPDATA%\MemorAIse\MemorAIse.toml' } else { '%~dp0MemorAIse.toml' }
     [IO.File]::WriteAllText((Join-Path $Folder 'memoraise.cmd'), "@`"%~dp0.venv\Scripts\python.exe`" `"%~dp0server.py`" --config `"$written`" %*`r`n")
 
-    if ($new) {                                                # in an update the server gets it, if it is missing
+    if ($new -and (Test-Vectors $settings)) {                  # in an update the server gets it, if it is missing
         Write-Host 'Fetching the built-in search model (135 MB, only the first time)...'
         try { Invoke-Program $python $server --config $settings get-model }
         catch { Write-Host 'Search matches words only for now. The server keeps trying to fetch the model.' }
@@ -593,6 +607,10 @@ function Install-Server {
     if (-not $new) { Update-Connected "http://${near}:$port" }
     if ($key) { Write-Host "`nUsername:       admin`nPassword:       $key   (shown only now; keep it in your password manager)" }
     Write-Host "Settings:       $settings`n`nNext, open the dashboard on the computer you work on, create a project, and follow the steps there."
+    if ($new) {
+        Write-Host "`nOptional: connect a project to its GitHub repository. Then you also see its open`nissues, what can be built next, and what is blocked by another issue."
+        Write-Host "In the dashboard, open the project's Settings, then GitHub.`nA public repository needs no token to be read."
+    }
 }
 
 # Every start of the setup and the connect command opens with this

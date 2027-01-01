@@ -23,8 +23,8 @@ Without git, download the ZIP file from [the latest release](https://github.com/
 Setup asks what you want to do: install or update the server, connect the agents in a project's folder, or remove the server. For the server it then asks these things. When you update, your earlier choices are kept:
 
 - **Who should reach the server?** Only this computer, or every computer on your local network. Choose the network if your agents work on more than one computer.
-- **Which model for search by meaning?** The built-in model, which needs nothing else. Or EmbeddingGemma in llama.cpp, which [finds more](how-it-works.md#search). Or an embedding server that you already run.
-- **Should a text model write drafts?** Ministral 3 3B can draft texts in [Reduce topics](dashboard.md#drafts-by-a-text-model). Everything works without it, so Enter means no. An update from before 0.44 asks this once, at the end.
+- **Which model should compare texts by meaning?** It is [a small AI model on your own computer](#the-local-ai), and optional. Choose the built-in model, EmbeddingGemma in llama.cpp, an embedding server that you already run, or none.
+- **Should a second model suggest texts?** Ministral 3 3B suggests clearer wording, and one text for several topics, as in [Reduce topics](dashboard.md#drafts-by-a-text-model). Everything else works without it, so Enter means no. An update from before 0.44 asks this once, at the end.
 - **Start MemorAIse! with this computer?** On macOS and Windows that means when you sign in.
 - **Open the port in the firewall?** Only for the local network, if a firewall is on, and only for your local network. It handles Windows Firewall, `ufw` and `firewalld`, and needs your administrator password. The macOS firewall works per program, so there it lets the server's Python through instead. On Windows, the network must be set to private.
 
@@ -43,7 +43,22 @@ The settings for the new server:
 Press Enter to use these, or type the number of one to change:
 ```
 
-To skip the first questions, start it with an option: `--lan` for the local network (`-Lan` on Windows). To answer the others beforehand, add `--autostart yes` and `--firewall yes`, or `no` (`-AutoStart`, `-Firewall`), and `--search` (`-Search`) with `built-in`, `llama.cpp` or the address of an embedding server, and `--text-model` (`-TextModel`) with `yes` or `no`. Where nobody can answer, it starts with the computer, leaves the firewall alone, and uses the built-in model and no text model.
+To skip the first questions, start it with an option: `--lan` for the local network (`-Lan` on Windows). To answer the others beforehand, add `--autostart yes` and `--firewall yes`, or `no` (`-AutoStart`, `-Firewall`), and `--search` (`-Search`) with `built-in`, `llama.cpp`, `none` or the address of an embedding server, and `--text-model` (`-TextModel`) with `yes` or `no`. Where nobody can answer, it starts with the computer, leaves the firewall alone, and uses the built-in model and no text model.
+
+At the end, setup says how to [connect a project to GitHub](dashboard.md#connect-github). That is optional too. You do it in the dashboard, so setup doesn't ask for a token.
+
+### The local AI
+
+[llama.cpp](https://github.com/ggml-org/llama.cpp), with its program `llama-server`, runs AI models on your own computer. Setup installs it only if you choose a model that needs it. The models don't take decisions or talk to your agents, and your texts stay on your own network.
+
+| Choice | Download | What you get |
+|---|---|---|
+| The built-in model | 135 MB | Search by meaning, possible overlaps, duplicates and topics that say nearly the same. It doesn't need llama.cpp. |
+| EmbeddingGemma | 612 MB, and the built-in model as its stand-in | The same, but it [finds more](how-it-works.md#search), and it suggests which topics belong in one area. |
+| No model | Nothing | Search by words only. Only equal texts count as duplicates, and there are no possible overlaps and no suggested topics. |
+| Ministral 3 3B, besides any of these | 2.15 GB | Suggested texts. Without it, you write them yourself. |
+
+You can change this later. Run the setup again and choose **Change the settings**, number 7 or 8, or on Windows **Choose the models for search and for drafts**. What you saved without a model is then read by the new one.
 
 If you choose EmbeddingGemma, setup looks for llama.cpp on this computer. If it is missing, setup installs it with [its own installer](https://llama.app/docs/installation), on Windows with `winget` if that is there. Then it starts it as a service of its own, `memoraise-embeddings`, which only this computer can reach. That service first downloads the [model](https://huggingface.co/unsloth/embeddinggemma-300m-GGUF) (612 MB, under Google's [Gemma terms](https://ai.google.dev/gemma/terms)) in the background, so setup doesn't wait for it and you can use MemorAIse! at once. Until the model is there, search uses the built-in one. Then it switches by itself, without a restart. The dashboard's [Projects page](dashboard.md#projects) shows the percentage, and so does setup if you run it again. A download that stops is tried again every 30 seconds, also after a restart of the computer, and goes on from where it was.
 
@@ -51,7 +66,7 @@ If you say yes to the text model, setup installs llama.cpp in the same way if it
 
 The script installs [uv](https://docs.astral.sh/uv/) if it is missing, puts the program in `~/MemorAIse`, starts the server, and prints the dashboard's address and password. Run it again to update: it backs up your data first and keeps your settings. It also deletes [backups older than 5 days](backup.md).
 
-It needs about 700 MB of disk and 600 MB of memory, EmbeddingGemma another 612 MB of disk and more memory, and the text model 2.15 GB of disk. Without the built-in search model (see [Search](how-it-works.md#search)) it needs far less.
+It needs about 700 MB of disk and 600 MB of memory, EmbeddingGemma another 612 MB of disk and more memory, and the text model 2.15 GB of disk. Without any search model it needs less.
 
 Your settings and data are apart from the program, so replacing the program never touches them:
 

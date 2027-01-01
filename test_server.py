@@ -3994,6 +3994,36 @@ def test_setup_offers_the_text_model(tmp_path):
     (folder / "memoraise").touch(); (folder / "server.py").write_text("# 0.43"); t = shell(f'FOLDER="{folder}"; DRAFT="{draft}"; ! grep -q "^TEXT_MODEL " "{HERE}/server.py" || echo known'); assert t.stdout == "known\n"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="setup.sh is for Linux and macOS")
+def test_setup_offers_the_search_models_and_none(tmp_path):
+    """The question at a real terminal, and that an update doesn't ask again. llama.cpp and the embedding server are not there."""
+    folder = tmp_path / "program"; folder.mkdir(); draft = tmp_path / "draft"; fresh = (HERE / "MemorAIse.toml").read_text(encoding="utf-8")
+    off = fresh.replace("vectors = true", "vectors = false"); assert off != fresh
+    before = f'MEMORAISE_LIBRARY=1; . "{HERE}/setup.sh"; FOLDER="{folder}"; GGUF="{folder}/m"; DRAFT="{draft}"; find_llama() {{ :; }}; embeds() {{ return 1; }}; '
+    search = lambda: tomllib.loads(draft.read_text(encoding="utf-8"))["search"]
+    def ask(settings, answer, expected):
+        draft.write_text(settings, encoding="utf-8"); t = Terminal(["bash", "-c", before + 'edit_search; echo "chose $SEARCH"; show_search $DRAFT'], tmp_path, dict(os.environ))
+        said = t.until(f"Number [{expected}]:"); t.type(answer); return said, t.end()[1], search()
+    said, after, now = ask(fresh, "4", 1); assert "It's optional." in said and "135 MB" in said and "612 MB" in said and "which this installs" in said and max(map(len, said.splitlines())) <= 82
+    assert "chose none\noff, so search is by words only" in after and not now["vectors"] and now["embedding_url"] == ""
+    _, after, now = ask(off, "", 4); assert "chose none" in after and not now["vectors"]                  # what was chosen before is the answer of Enter
+    _, after, now = ask(off.replace("built_in_model = true", "built_in_model = false"), "1", 4); assert "chose built-in\nthe built-in model" in after and now["vectors"] and now["built_in_model"]
+    _, after, now = ask(off, "2", 4); assert "chose llama.cpp" in after and now["vectors"]
+    # an update: up to 0.32 this address was there without anybody choosing it, so it is asked once, but not if search by meaning is off
+    for settings, asked in ((fresh, False), (off, False), (fresh.replace('embedding_url = ""', 'embedding_url = "http://127.0.0.1:8081/v1/embeddings"'), True), (off.replace('embedding_url = ""', 'embedding_url = "http://127.0.0.1:8081/v1/embeddings"'), False)):
+        draft.write_text(settings, encoding="utf-8"); t = Terminal(["bash", "-c", before + 'edit_search() { echo asked; }; ask_search ""; echo done'], tmp_path, dict(os.environ)); assert ("asked" in t.end()[1]) == asked
+    draft.write_text(fresh, encoding="utf-8"); r = shell(f'DRAFT="{draft}"; SEARCH=none; ask_search yes'); assert r.returncode == 0 and not search()["vectors"]
+
+
+def test_without_any_search_model_nothing_waits_for_one(hub):
+    """vectors = false, as setup writes it for none: no page says that a model is on its way"""
+    for topic, text in (("rate-limits", "Two requests a second per host."), ("queue", "Keep the URL queue in SQLite.")): hub.ui("save", project="crawler", topic=topic, kind="decision", content=text, reason="")
+    assert hub.ui("projects")["search"] == "off" and "New project" in hub.html("page", path="")[1] and "embedding model" not in hub.html("page", path="")[1] and "keeps trying" not in hub.html("page", path="")[1]
+    page = lambda path: hub.html("page", path="crawler", tab=path)[1]
+    assert "no model compares the topics" in page("settings&topics") and "in the background" not in page("settings&topics") and "No two topics" not in page("settings&topics")
+    assert "Search goes by words only" in page("settings&models") and "Matching words only" in hub.html("entries", project="crawler", query="queue")[1]
+
+
 def test_moving_entries_between_areas(hub):
     ids = [hub.call(hub.a, "save", topic=t, content=t, area=a)["id"] for t, a in (("one", "web"), ("two", ""), ("three", "web"))]
     old = hub.call(hub.a, "save", topic="old", content="x", area="web")["id"]

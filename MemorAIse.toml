@@ -30,7 +30,7 @@ enabled = false             # true installs LanceDB at the next start, about 500
 folder = "lance"            # a relative path starts from the database's folder
 
 [search]
-vectors = true              # false = search by words only
+vectors = true              # false = search by words only. Setup asks for it
 
 # An OpenAI-compatible embeddings server, such as llama-server. "" = none. Setup asks for it.
 embedding_url = ""

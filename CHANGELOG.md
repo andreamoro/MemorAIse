@@ -4,6 +4,20 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.76.1] - 2027-01-01
+
+### Added
+- Setup can install MemorAIse! without a search model, also with `--search none` (`-Search none` on Windows). Nothing is downloaded for it then. Search goes by words only, only equal texts count as duplicates, and there are no possible overlaps and no suggested topics.
+- At the end of an installation, setup says what connecting a project to GitHub gives, that it is optional, and where to do it.
+
+### Changed
+- Setup says what the two local AI models are for before it asks, that they are optional and run on your own computer, and how large each is.
+- The README and the install guide explain llama.cpp, the models and the GitHub connection.
+
+### Fixed
+- With `vectors = false`, the Projects page warned that no search model is available and that MemorAIse! keeps trying, and Reduce topics that it still reads the topics. Both were wrong, because it was switched off on purpose.
+- Choosing a model in the setup had no effect if `vectors = false` stood in the settings.
+
 ## [0.76.0] - 2027-01-01
 
 ### Added

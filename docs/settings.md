@@ -6,8 +6,8 @@ Projects, computers and people are not in this file. You manage them in the dash
 
 - `port` is one port (`7400`) or a range (`"7400-7410"`), of which the first free one is used. Agents keep the address in their project file, so prefer a fixed port.
 - `database` is where the entries are. To move them, use the setup rather than this line, because it moves the database and its backups along and checks the copy.
-- `embedding_url = ""` turns the embedding server off, `built_in_model = false` the built-in model, and `vectors = false` both.
-- Setup writes `embedding_url` and `embedding_model` when you choose a model for search by meaning, number 7 in its list.
+- `embedding_url = ""` turns the embedding server off, `built_in_model = false` the built-in model, and `vectors = false` both. Search then goes by words only. Only equal texts count as duplicates, and there are no possible overlaps and no suggested topics.
+- Setup writes `vectors`, `embedding_url` and `embedding_model` when you choose a model for search by meaning, number 7 in its list.
 - After switching the embedding server to another model, change `embedding_model` too, so entries get new vectors.
 - `host = "0.0.0.0"` accepts the local network, and `127.0.0.1` only this computer. Setup asks for it, or sets it with `--lan`.
 - [Possible overlaps](how-it-works.md#possible-overlaps) need `embedding_model = "embeddinggemma"` or the built-in model.
@@ -66,7 +66,7 @@ enabled = false             # true installs LanceDB at the next start, about 500
 folder = "lance"            # a relative path starts from the database's folder
 
 [search]
-vectors = true              # false = search by words only
+vectors = true              # false = search by words only. Setup asks for it
 
 # An OpenAI-compatible embeddings server, such as llama-server. "" = none. Setup asks for it.
 embedding_url = ""

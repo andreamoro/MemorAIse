@@ -316,7 +316,7 @@ def entries(c, project, query="", kind="", area=ALL, retired=(), lance=(), page=
         area = None if changed == "query" or area not in {a for a, _, _ in areas} else area                      # another search looks in all areas again
         panel = area_panel(c, [(None, "All", len(rows)), *areas], area, lambda a: {"data-set": json.dumps({"area": ALL if a is None else a, "page": "1"}), "data-at": project_link(project, "entries" + ("" if a is None else f"&area={quote(a)}"))},
             least=1 if (query or kind) and len(found["areas"]) > 1 else 3) or panel
-        content = [query and soft("Matching words only, because no embedding model is available." if found["keywords_only"] else "Best matches first, by words and by meaning. The last ones may be only loosely related.")]
+        content = [query and soft("Matching words only, because no model compares texts by meaning." if found["keywords_only"] else "Best matches first, by words and by meaning. The last ones may be only loosely related.")]
         if entry and not named:                 # it was retired, so it isn't in the list
             content.append(items([h.li(".now")[h.div(".kind")[icon("thumbtack"), h.b[entry]], opened(c, project, entry)]]))
         if not rows:
@@ -798,7 +798,7 @@ def doubles_tab(c, p, after):
     made = h.div(".row.panel.between")[h.span[h.b["List made "], when(d["made_at"]), ". ", "It stays as it is until you look again. " if groups else "", d["since"] > 0 and f"{count(d['since'], 'imported item')} came or changed since then and {'is' if d['since'] == 1 else 'are'} not compared yet."],
         button([icon("magnifying-glass"), "Look again"], searches(project) | {"data-leaves": True})] if d["made_at"] else h.div(".row.panel.between")[h.span["Nobody has looked for duplicates in this project yet."], len(waiting) > 1 and button("Look for duplicates", searches(project), ".main")]
     if not groups:
-        return [told, made, d["made_at"] and nothing(["There are no duplicates. ", h.a(href=project_link(project, "questions&waiting"))["Back to Questions"], "."])]
+        return [told, made, d["made_at"] and nothing(["There are no duplicates. " if d["compared"] else "No texts are equal, and no search model compared them by meaning. ", h.a(href=project_link(project, "questions&waiting"))["Back to Questions"], "."])]
 
     def marked(text, some):
         """The text, with these sentences of it marked"""
@@ -830,7 +830,7 @@ def doubles_tab(c, p, after):
         """One page of the list. The button settles only what is ticked on it, and says so if there are more pages."""
         return h.div({"data-values": True, "data-choices": True, "data-keeps": True})[h.div(".row.panel.stays.foot")[check("Select all on this page" if several else "Select all", data_all=True), h.span(".soft", data_count=True), button([icon("check"), "Remove the duplicates on this page" if several else "Remove the duplicates"], runs("settle-doubles", project=project) | goes(project_link(project, "tree&next") if only else here), ".main"), only and h.a(href=project_link(project, "tree&next"))["Back to the Decision tree"]],
             h.div(data_ticks=True)[map(one, some)]]
-    return [told, not only and made, not d["compared"] and warn("The search model wasn't there, so only equal texts were recognised, and all others were put together. See ", h.a(href=project_link(project, "settings&models"))["Local models"], "."),
+    return [told, not only and made, not d["compared"] and warn("No search model compared them, so only equal texts were recognised, and all others were put together. See ", h.a(href=project_link(project, "settings&models"))["Local models"], "."),
         h.p[h.b[f"{count(len(groups), 'group')} of imported items that say the same, or that a current entry says already. "], "One text of each stays, and you can change it below. The others go to Dropped imports, where you can bring them back.",
             several and " The button settles only what is ticked on the page that you see.", doubts > 0 and f" {count(doubts, 'group')} may contain a contradiction, and {'comes' if doubts == 1 else 'come'} first.",
             unsure > 0 and not only and f" {'The last one is' if unsure == 1 else f'The last {unsure} are'} not ticked, because the texts are only about the same thing.", changed > 0 and f" {count(changed, 'group')} changed after the search."],
@@ -1995,9 +1995,11 @@ def topic_suggestions(c, project, rest="", **_):
             h.div(".row")[button([icon("rotate-left"), "Suggest again"], mark(g["what"], g, True)), small("Text kept" if g["what"] == "clear-no" else "Kept as separate topics" if g["what"] == "merge" else "Not grouped in one area", f" by {g['by']}, ", when(g["at"], "day"))]]
     areas, model = view == "area" and all_areas(c, project), d["text_model"]
     fewer = sum(len(g["entries"]) - 1 for g in d["merge"])
-    waits = d["compared"] < d["topics"]
+    waits = d["compared"] < d["topics"] and not d["off"]
     empty = {"merge": "No two topics say nearly the same." if not waits else "Nothing found yet.", "apart": "Nothing was left as it is.",
              "area": "No other topics seem to belong together." if d["related"] else "This needs EmbeddingGemma. The built-in model can't tell well enough which topics are related. Run the setup again to install it."}[view]
+    if d["off"] and view != "apart":
+        empty = "Nothing is suggested, because no model compares the topics by meaning. To change that, run the setup on the server."
     about = {"merge": "These are only suggestions: each counts when you accept it. The new entry then replaces the others, which stay in the history. " + (model["name"] + " reads the old texts and writes one clear text. It can make mistakes, so compare the two sides: what only one of them says is marked." if model and model["ready"] else "It has all their texts, one below the other, so choose Edit and leave only what counts." + ("" if model else f" The optional text model writes one clear text instead. To install it, run the setup again and say yes to it.")),
              "area": "The topics in each group seem to belong to one part of the project. Each stays a topic of its own, so their number stays the same. Only the area changes.",
              "apart": "What you kept as it is. If one of these entries changes, it is compared again."}[view]

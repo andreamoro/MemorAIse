@@ -15,7 +15,7 @@
 #       the firewall stays as it is
 #   bash setup.sh --search llama.cpp
 #       installs or updates the server, and answers beforehand how search by meaning works: built-in (needs nothing else),
-#       llama.cpp (installs it if it is missing, downloads the EmbeddingGemma model and keeps it running), or the address of an
+#       none (by words only), llama.cpp (installs it if it is missing, downloads the EmbeddingGemma model and keeps it running), or the address of an
 #       embedding server that already runs. Where nobody can answer, a new server uses the built-in model
 #   bash setup.sh --text-model yes
 #       answers beforehand whether Ministral 3 3B writes drafts in Reduce topics, with yes or no. It installs llama.cpp if that is
@@ -381,8 +381,11 @@ use_server() {          # use_server ADDRESS: puts an embedding server that runs
   if ! embeds "$url" "$model" "$(printf 'long text %.0s' $(seq 400))"; then
     say "It refuses long texts, so search by meaning would miss long entries." "For those, llama-server needs the options -b 2048 -ub 2048."
   fi
-  change search embedding_url "\"$url\""; change search embedding_model "\"$model\""
+  change search embedding_url "\"$url\""; change search embedding_model "\"$model\""; change search vectors true
 }
+
+use_built_in() { change search vectors true; change search built_in_model true; change search embedding_url '""'; }
+use_none() { change search vectors false; change search embedding_url '""'; }
 
 edit_search() {         # asks how search by meaning works. Sets SEARCH, and the draft unless something has to be installed first
   local program url="" known default=1 value
@@ -394,15 +397,19 @@ edit_search() {         # asks how search by meaning works. Sets SEARCH, and the
     done
     if [ $default = 1 ] && [ -n "$program" ]; then default=2; fi
   fi
+  if [ "$(setting "$DRAFT" search vectors)" = false ]; then default=4; fi
+  say "" "A small AI model on this computer can compare texts by meaning. Search then" "finds the same thing in other words too, and MemorAIse! points out overlaps" "and duplicates. It's optional." > /dev/tty
   while true; do
-    value="$(choose "Search by meaning needs a model. Which one?" $default \
-      "The built-in model. It needs nothing else" \
-      "EmbeddingGemma, which finds more. $(if [ -n "$program" ]; then echo "llama.cpp is here already"; else echo "This installs llama.cpp too"; fi)$([ -f "$GGUF" ] || echo ". The model is 612 MB")" \
-      "An embedding server that already runs$([ -z "$url" ] || echo ", such as the one found at $url")")"
+    value="$(choose "Which model should do that?" $default \
+      "The built-in model. Finds less, but needs nothing else. 135 MB" \
+      "EmbeddingGemma. Finds more, and needs llama.cpp$([ -n "$program" ] && echo ", which is here" || echo ", which this installs")$([ -f "$GGUF" ] || echo ". 612 MB")" \
+      "An embedding server that already runs$([ -z "$url" ] || echo ", such as the one found at $url")" \
+      "None. Search goes by words only, and there are no possible overlaps")"
     case "$value" in
       0) leave ;;
-      1) SEARCH=built-in; change search embedding_url '""'; return ;;
-      2) SEARCH=llama.cpp; return ;;
+      1) SEARCH=built-in; use_built_in; return ;;
+      2) SEARCH=llama.cpp; change search vectors true; return ;;
+      4) SEARCH=none; use_none; return ;;
       3)
         value="$(prompt "Its address, such as http://192.168.1.20:8081" "$url")"
         if [ -n "$value" ] && use_server "$value" > /dev/tty; then SEARCH=server; return; fi
@@ -414,9 +421,10 @@ edit_search() {         # asks how search by meaning works. Sets SEARCH, and the
 ask_search() {          # before an installation or an update: asks only if nobody chose yet
   local new="$1"
   case "$SEARCH" in
-    "") if can_ask && { [ -n "$new" ] || { [ "$(url_in "$DRAFT")" = "$UNASKED" ] && [ ! -f "$FOLDER/embedding-server" ] && ! embeds "$UNASKED" embeddinggemma; }; }; then edit_search; fi ;;
-    built-in) change search embedding_url '""' ;;
-    llama.cpp) ;;
+    "") if can_ask && { [ -n "$new" ] || { [ "$(url_in "$DRAFT")" = "$UNASKED" ] && [ "$(setting "$DRAFT" search vectors)" != false ] && [ ! -f "$FOLDER/embedding-server" ] && ! embeds "$UNASKED" embeddinggemma; }; }; then edit_search; fi ;;
+    built-in) use_built_in ;;
+    none) use_none ;;
+    llama.cpp) change search vectors true ;;
     http*) use_server "$SEARCH" || fail "no embedding server answers at $SEARCH, so nothing was changed"; SEARCH=server ;;
   esac
 }
@@ -436,7 +444,8 @@ edit_text() {           # asks whether a text model writes drafts. Sets TEXT, an
   local program now=no; program="$(find_llama)"
   if [ -f "$FOLDER/memoraise" ] && ! grep -q '^TEXT_MODEL ' "$FOLDER/server.py"; then say "Update the server first. Then it can use a text model." > /dev/tty; return; fi
   case "$(setting "$DRAFT" text_model program)" in ""|'""') ;; *) now=yes ;; esac
-  { say "" "Ministral 3 3B can write drafts when you merge topics. You check each one."
+  { say "" "A second model, Ministral 3 3B, can suggest clearer wording, and one text for" "several topics. You accept, edit or refuse. It runs on this computer too, in"
+    say "llama.cpp. It's optional: without it, you write these texts yourself."
     [ -f "$TEXT_GGUF" ] || say "  Download  2.15 GB, in the background"
     say "  Memory    3 GB, only while it writes"
     [ -n "$program" ] || say "  Also      installs llama.cpp"; } > /dev/tty
@@ -824,7 +833,7 @@ Replace the newer one anyway?" no)" = yes ] ||
   # update.sh does this itself, once the new version has proved that it starts: going back restores the data in its old place
   if [ -z "${MEMORAISE_BACKED_UP:-}" ]; then place_data "$DATABASE" || say "So your data stays in $(dirname "$(database_in "$SETTINGS")"), and your settings in $SETTINGS"; fi
 
-  if [ -n "$new" ]; then                                       # in an update the server gets it, if it is missing
+  if [ -n "$new" ] && [ "$(setting "$SETTINGS" search vectors)" != false ]; then      # in an update the server gets it, if it is missing
     say "Fetching the built-in search model (135 MB, only the first time)..."
     "$FOLDER/memoraise" get-model || say "Search matches words only for now. The server keeps trying to fetch the model."
   fi
@@ -993,7 +1002,9 @@ See why with: $FOLDER/memoraise serve"
   show_addresses
   [ -z "${KEY:-}" ] || say "" "Username:       admin" "Password:       $KEY   (shown only now; keep it in your password manager)"
   say "Settings:       $SETTINGS"
-  [ -z "$new" ] || say "" "Next, open the dashboard on the computer you work on, create a project, and follow the steps there."
+  [ -z "$new" ] || say "" "Next, open the dashboard on the computer you work on, create a project, and follow the steps there." \
+    "" "Optional: connect a project to its GitHub repository. Then you also see its open" "issues, what can be built next, and what is blocked by another issue." \
+    "In the dashboard, open the project's Settings, then GitHub." "A public repository needs no token to be read."
 }
 
 # ------------------------------------------------------------ agents
@@ -1133,9 +1144,9 @@ main() {                # in a function, so that a cut-off download runs nothing
       --lan*) lan=yes; shift ;;
       "--autostart yes"|"--autostart no") autostart=$2; shift 2 ;;
       "--firewall yes"|"--firewall no") firewall=$2; shift 2 ;;
-      "--search built-in"|"--search llama.cpp"|"--search http"*) SEARCH=$2; shift 2 ;;
+      "--search built-in"|"--search llama.cpp"|"--search none"|"--search http"*) SEARCH=$2; shift 2 ;;
       "--text-model yes"|"--text-model no") TEXT=$2; shift 2 ;;
-      *) fail "unknown option $1. Use --lan, --autostart yes or no, --firewall yes or no, --search built-in, llama.cpp or the address of an embedding server, --text-model yes or no." ;;
+      *) fail "unknown option $1. Use --lan, --autostart yes or no, --firewall yes or no, --search built-in, llama.cpp, none or the address of an embedding server, --text-model yes or no." ;;
     esac
   done
   case "${1:-}" in ""|uninstall) [ -n "$SERVER${MEMORAISE_PREPARE:-}${MEMORAISE_BACKED_UP:-}" ] || program_header ;; esac        # update.sh has its own

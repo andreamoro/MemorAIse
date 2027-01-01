@@ -1015,7 +1015,7 @@ def local_models(d, me):
     ours = c["embedding_model"] == "embeddinggemma"
     name, use, coming = "EmbeddingGemma" if ours or not c["embedding_url"] else c["embedding_model"], "Search by meaning, and finding topics that are alike", model_download()
     if not c["vectors"]:
-        add(name, use, "off", "Search by meaning is switched off.")
+        add(name, use, "off", "Search goes by words only. To change that, run the setup on the server.")
     elif not c["embedding_url"]:
         add(name, use, "missing", "The built-in model does this instead. To install it, run the setup on the server.")
     elif coming and coming["percent"] == 100:
@@ -1053,7 +1053,9 @@ def local_models(d, me):
 
 
 def search_state():
-    """What a search uses now: server, built-in or words."""
+    """What a search uses now: server, built-in or words. off = words, because the settings say so."""
+    if not cfg["search"]["vectors"]:
+        return "off"
     model = embed_query("ping")[0]
     return "words" if model is None else "built-in" if model == BUILT_IN else "server"
 
@@ -1698,7 +1700,7 @@ def compare_topics(d, me):
         by = "" if fits else drafts.get(("name", *ids), {}).get("area", "")
         by = next((x["area"] for x in rows.values() if x.get("area") and KNOWN.get(x["area"], x["area"]) == KNOWN.get(by, by)), by)
         return described(ids) | {"area": names[0] if fits else by, "areas": names, "by_model": bool(by)}
-    found = {"topics": len(rows), "compared": have.get(model, 0), "related": model in RELATED, "merge": [to_become(g) for g in merge], "area": [to_share(*x) for x in area],
+    found = {"topics": len(rows), "compared": have.get(model, 0), "related": model in RELATED, "off": not cfg["search"]["vectors"], "merge": [to_become(g) for g in merge], "area": [to_share(*x) for x in area],
              "apart": [a | {"entries": [rows[i] for i in a["ids"] if i in rows]} for a in reversed(apart)]}
     missing = []
     if cfg["text_model"]["program"]:
@@ -5724,7 +5726,7 @@ def main():
             threading.Thread(target=keep_lance, daemon=True).start()
         print("MemorAIse! search:", {"server": f"by meaning, with {cfg['search']['embedding_model']} from the embedding server",
                                     "built-in": "by meaning, with the built-in model",
-                                    "words": "by words only"}[state], flush=True)
+                                    "words": "by words only", "off": "by words only, as the settings say"}[state], flush=True)
         host, port = sock.getsockname()[:2]
         print(f"MemorAIse! listening on {host}, port {port}", flush=True)
         if not find_person():

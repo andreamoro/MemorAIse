@@ -4,6 +4,9 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+- The introduction video plays inside the README on GitHub.
+
 ## [0.76.1] - 2027-01-01
 
 ### Added

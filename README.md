@@ -4,7 +4,7 @@
 
 On Monday, the agent on your laptop moves the project to DuckDB. On Tuesday, a session still open on your desktop believes in FalkorDB, and tries to save a plan for tuning it. **MemorAIse! refuses the outdated save, gives the agent the newer decision, and leaves the last word to you.**
 
-[![Watch the introduction video, 2 minutes](docs/video/poster.png)](docs/video/MemorAIse-intro.mp4)
+https://github.com/user-attachments/assets/c232a38f-8e1d-4852-8b21-587a9bf1f672
 
 Claude Code, Qwen Code and Mistral Vibe work from the same decisions, on all your computers. It runs on your own network, in one SQLite file.
 

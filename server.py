@@ -2718,7 +2718,7 @@ def names_in(text):
 
 def roots(text):
     """The words that carry the meaning, without their endings"""
-    return [re.sub(r"(ing|ed|es|s|ly|ions?)$", "", w)[:6] for w in words_of(text.lower()) if w not in LITTLE]
+    return [re.sub(r"(ing|ed|es|s|ly|ions?)$", "", COUNTED.get(w, w))[:6] for w in words_of(text.lower()) if w not in LITTLE]
 
 
 def figures_in(text):
@@ -2729,23 +2729,41 @@ def sentences(text, clauses=False):
     return [x.strip() for x in re.split(r"(?<=[.!?;:])\s+|\n+" if clauses else r"(?<=[.!?])\s+|\n+", text) if re.search(r"\w", x)]
 
 
+def parts_of(text):
+    return [x.strip() for x in re.split(r"(?<=[.!?;:,])\s+|\n+", text) if re.search(r"\w", x)]
+
+
+def denies(text):
+    return any(w in DENIED or w.endswith("n't") for w in (w.lower() for w in words_of(text)))
+
+
+def about(a, b):
+    """The parts of the sentence a, between its commas and semicolons, that are about something that b names too. A "not" in the others contradicts nothing in b."""
+    other = set(roots(b))
+    return " ".join(x for x in parts_of(a) if len(set(roots(x)) & other) * 3 >= len(set(roots(x)))) or a
+
+
 def clash(a, b, whole, far):
     """Whether the sentence a seems to say something else than b, which is near in meaning, in ways that the search model doesn't see: a number that the whole text b is from doesn't have,
     another name in the same place, a "not", an opposite, the same words in another order, or one spot that was changed."""
     x, y = [w.lower() for w in words_of(a)], [w.lower() for w in words_of(b)]
-    p, q = set(x), set(y)
     main = roots(a), roots(b)
-    if figures_in(a) - figures_in(whole) and figures_in(b) - figures_in(a) or names_in(a) - {w.lower() for w in words_of(whole)} and names_in(b) - p:
+    if figures_in(a) - figures_in(whole) and figures_in(b) - figures_in(a) or names_in(a) - {w.lower() for w in words_of(whole)} and names_in(b) - set(x):
         return True
+    ours, theirs = about(a, b), about(b, a)
+    p, q = ({w.lower() for w in words_of(z)} for z in (ours, theirs))
     if any(p & one and q & other and not (p & other or q & one) or p & other and q & one and not (p & one or q & other) for one, other in OPPOSITE):
         return True
-    denies = lambda words: any(w in DENIED or w.endswith("n't") for w in words)
-    if denies(x) != denies(y) and far <= 0.15 and len(set(main[0]) & set(main[1])) * 2 >= len(set(main[0])):
+    if denies(ours) != denies(theirs) and far <= 0.15 and len(set(roots(ours)) & set(main[1])) * 2 >= len(set(roots(ours))):
         return True
-    if denies(x) and denies(y):                 # "not" and "never" are no difference then
+    said = lambda z: {w for w in roots(z) if w not in DENIED and not w.endswith("n't")}
+    for one in parts_of(a):                     # nearly the same words, one of them with a "not", anywhere in the text
+        if any(denies(one) != denies(other) and len(said(one) & said(other)) >= max(2, 0.7 * max(len(said(one)), len(said(other)))) for other in parts_of(whole)):
+            return True
+    if denies(a) and denies(b):                 # "not" and "never" are no difference then
         main = tuple([w for w in m if w not in DENIED] for m in main)
     if sorted(main[0]) == sorted(main[1]):
-        to = lambda words: {(w, next(iter(roots(" ".join(words[n + 1:]))), "")) for n, w in enumerate(words) if w in DIRECTED}
+        to = lambda words: {(w, next(iter(roots(" ".join(words[n + 1:]))), "")) for n, w in enumerate(words) if w in DIRECTED and (w != "to" or w in {*x} & {*y})}        # "show the user X" is "show X to the user"
         return to(x) != to(y)                   # "after A, B" is "B after A", but "A than B" isn't "B than A"
     changed = [c for c in difflib.SequenceMatcher(None, *main, autojunk=False).get_opcodes() if c[0] != "equal"]
     return len(changed) == 1 and changed[0][0] == "replace" and (len(main[0]) - (changed[0][2] - changed[0][1])) * 2 >= max(map(len, main))
@@ -2775,7 +2793,7 @@ def one_text(texts, far, limits):
 
 
 doubles_lock = threading.Lock()
-RULES = 1                               # raise it when find_doubles finds something else in the same texts, so that the next search doesn't take what the last one found
+RULES = 2                               # raise it when find_doubles finds something else in the same texts, so that the next search doesn't take what the last one found
 
 
 def exactly(*texts):
@@ -2914,8 +2932,9 @@ def near_units(con, units, vector, limit, shares):
 
 
 def settle_doubles(d, me):
-    """d["ids"]: the groups, such as "12-15", and for each d["text-12-15"], the text that the person saw or wrote. One item with that text goes on waiting, under d["topic-12-15"], any topic or a new one. Without a text none does, because the current entry says it.
-    The others are dropped, so they can be brought back, and d["undo"], what this returned, does that at once."""
+    """d["ids"]: the groups, such as "12-15", or d["only"], the one whose own button was pressed. For each d["text-12-15"], the text that the person saw or wrote. One item with that text goes on waiting, under d["topic-12-15"], any topic or a new one. Without a text none does, because the current entry says it.
+    The others are dropped, so they can be brought back, and d["undo"], what this returned, does that at once.
+    d["keep"], with d["only"]: the text doesn't wait, but is kept at once. If its topic holds another current entry, nothing happens before the person saw that one and sends its id in d["replaces"]."""
     t, gone, made, kept = with_table(d), [], [], []
     if undo := d.get("undo"):
         with db(write=True) as con:
@@ -2923,18 +2942,26 @@ def settle_doubles(d, me):
             con.executemany(f"DELETE FROM {t}_proposals WHERE id=?", [(int(i),) for i in undo["made"]])
             con.executemany(f"UPDATE {t}_proposals SET state='waiting', dropped='' WHERE id=? AND state='dropped'", [(int(i),) for i in undo["gone"]])
         return {"back": len(undo["gone"])}
-    if not d["ids"]:
+    keys = [d["only"]] if d.get("only") else d["ids"]
+    if not keys:
         raise ToolError("Tick at least one first.")
     fresh = {"-".join(map(str, g["ids"])) for g in doubles(d, me)["groups"] if not g["changed"]}
-    if not {*d["ids"]} <= fresh:                            # the text that the person saw was made from other ones
+    if not {*keys} <= fresh:                            # the text that the person saw was made from other ones
         raise ToolError("One of these changed after the search, so nothing was removed. Reload the page to see which.")
     with db(write=True) as con:
-        for key in d["ids"]:
+        for key in keys:
             rows, text = still_waiting(con, t, [int(i) for i in key.split("-")]), d.get(f"text-{key}", "").strip()
             topic = slug(d.get(f"topic-{key}") or rows[0]["topic"])
             keep = next((r for r in rows if r["content"].strip() == text and r["topic"] == topic), None)
+            kind = keep["kind"] if keep else "decision" if any(r["kind"] == "decision" for r in rows) else rows[0]["kind"]
+            if d.get("keep"):
+                check_proposal(topic, kind, text)
+                holds = what_is_there(con, t)({"topic": topic, "kind": kind, "content": text})
+                if holds == "asked":
+                    raise ToolError(ASKED.format(topic))
+                if holds == "differs" and not d.get("replaces"):
+                    return {"status": "taken", "topic": topic}
             if text and not keep:                       # all that somebody wrote goes to the dropped ones, so nothing is lost
-                kind = "decision" if any(r["kind"] == "decision" for r in rows) else rows[0]["kind"]
                 check_proposal(topic, kind, text)
                 new = dict(max(rows, key=lambda r: len(r["content"]))) | {"topic": topic, "content": text, "kind": kind, "important": max(r["important"] for r in rows), "area": next((r["area"] for r in rows if r["area"]), ""),
                     "reason": " ".join(dict.fromkeys(r["reason"] for r in rows if r["reason"]))[:MAX_CHARS]}
@@ -2953,7 +2980,8 @@ def settle_doubles(d, me):
         items = json.loads(con.execute("SELECT items FROM doubles WHERE memory_id=?", (memory,)).fetchone()[0])
         items |= {str(r["id"]): exactly(r["topic"], r["kind"], r["content"]) for i in made for r in con.execute(f"SELECT * FROM {t}_proposals WHERE id=?", (i,))}
         con.execute("UPDATE doubles SET items=? WHERE memory_id=?", (json.dumps(items), memory))
-    return {"gone": gone, "made": made, "stay": len(kept), "differ": differ}
+    done = {"gone": gone, "made": made, "stay": len(kept), "differ": differ}
+    return done | {"kept": choose_proposals({"project": d["project"], "do": "keep", "id": kept[0], "replaces": next(map(int, d.get("replaces") or ()), None)}, me), "topic": topic} if d.get("keep") else done
 
 
 def drop_true_doubles():

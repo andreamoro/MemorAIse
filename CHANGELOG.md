@@ -8,13 +8,20 @@ All notable changes to MemorAIse! The format follows [Keep a Changelog](https://
 
 ### Added
 - Setup can install MemorAIse! without a search model, also with `--search none` (`-Search none` on Windows). Nothing is downloaded for it then. Search goes by words only, only equal texts count as duplicates, and there are no possible overlaps and no suggested topics.
+- On the page with the duplicates, every group has its own buttons: **Keep this text** makes it the current entry at once, **Save for later** leaves one text under Imported, and **Keep both** gives each its own topic. Where a current entry says it already, you can keep it, replace it with the imported text, edit it, or keep both. The page then goes on with the next group.
+- What you write there stays when you settle another group or reload the page, as long as the browser tab is open.
+- In setup, 0 goes one step back in every question below the first menu. If you changed settings that are not in use yet, it asks before it drops them.
 - At the end of an installation, setup says what connecting a project to GitHub gives, that it is optional, and where to do it.
 
 ### Changed
+- The text that stays is marked **Stays**, the others **Will be removed**. The marks follow when you choose another one. The coloured line beside a text now stands only there, no longer beside the first text on other pages.
+- The button for all ticked groups is called **Remove selected duplicates**.
 - Setup says what the two local AI models are for before it asks, that they are optional and run on your own computer, and how large each is.
 - The README and the install guide explain llama.cpp, the models and the GitHub connection.
 
 ### Fixed
+- "May contradict" came up when a "not" stood in another part of the sentence, about something else. Of 32 made-up pairs that say the same, one is still marked, before 5 (EmbeddingGemma) and 7 (built-in model). Of 34 that do contradict each other, 31 and 30 are found, before 28 and 26. Choose **Look again** to check a stored list anew.
+- The note beside it said that both sentences are in the text below, also when only one was.
 - With `vectors = false`, the Projects page warned that no search model is available and that MemorAIse! keeps trying, and Reduce topics that it still reads the topics. Both were wrong, because it was switched off on purpose.
 - Choosing a model in the setup had no effect if `vectors = false` stood in the settings.
 

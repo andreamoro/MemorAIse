@@ -248,7 +248,7 @@ A decision can depend on others. While one of those isn't done, it is under **St
 
 ![Decisions that were imported and not kept yet, with suggested dependencies](images/suggested-dependencies.png)
 
-Under **Build next** you settle them one by one: **Keep**, **Edit** or **Drop**. **Look for duplicates**, above the list, finds those that say nearly the same, and a line then names them. **Compare them** shows both with one text that stays, which you can change. **Remove the duplicates** then leaves one of them, and you keep or drop that one. Finding those under different topics needs the search model.
+Under **Build next** you settle them one by one: **Keep**, **Edit** or **Drop**. **Look for duplicates**, above the list, finds those that say nearly the same, and a line then names them. **Compare them** shows both with one text that stays, which you can change. **Keep this text** there makes it the current entry, and **Save for later** leaves one of them for you to keep or drop. Finding those under different topics needs the search model.
 
 ![Imported decisions under Build next, one of them opened](images/not-kept-yet.png)
 
@@ -423,7 +423,14 @@ The list is made when you choose that button, and stored. It stays as it is, als
 
 ![What goes and what stays](images/say-the-same.png)
 
-**Remove the duplicates** then does it for all that are ticked. A long list has pages. The button is then called **Remove the duplicates on this page**, and leaves the other pages as they are. One item of each group goes on waiting for you to keep it, and **Undo** brings all back. It compares by meaning with the [search model](settings.md). Without one, it puts all sentences together, and you shorten the text yourself. [How often it is right](how-it-works.md#imported-items-that-say-the-same)
+The text that stays has the mark **Stays**, the others **Will be removed**. Each group has its own buttons, and what you wrote in the other groups stays:
+
+- **Keep this text** makes it the current entry on its topic. If the topic has one already, you see both first.
+- **Save for later** leaves one text under **Imported**, for you to keep or drop.
+- **Keep both** gives each its own topic.
+- If a current entry says it already: **Keep the current entry**, **Replace it with the imported text**, **Edit the current entry** or **Keep both**. The version before stays in the history.
+
+**Remove selected duplicates** settles all that are ticked at once. A long list has pages, and the other pages stay as they are. One item of each group goes on waiting for you to keep it, and **Undo** brings all back. It compares by meaning with the [search model](settings.md). Without one, it puts all sentences together, and you shorten the text yourself. [How often it is right](how-it-works.md#imported-items-that-say-the-same)
 
 Exactly the same text, apart from capitals, spaces and punctuation, never stays twice: all but one go to **Dropped imports** by themselves when the server starts. Whatever is dropped, you can bring back from there.
 

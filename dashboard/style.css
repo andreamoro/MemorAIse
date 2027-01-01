@@ -198,7 +198,7 @@ nav.crumbs span { overflow-wrap: anywhere; } nav.crumbs > * + *::before { conten
 .two > div { border-left: 3px solid var(--line); padding-left: .75rem; }
 .versus { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.5rem 1rem; } .versus > div { display: flex; flex-direction: column; align-items: flex-start; } .versus p { margin: .25rem 0; } .versus button { margin-top: auto; } .versus > div > .row:last-child { margin-top: auto; padding-top: .5rem; flex-wrap: wrap-reverse; }
 .to-github { color: var(--soft); white-space: nowrap; text-decoration: none; } .to-github .icon { margin-right: .25rem; } .to-github:hover { color: inherit; text-decoration: underline; }
-.versus > div:first-child { border-color: var(--accent); }
+.versus > .on { border-color: var(--accent); } .versus > .on .goes, .versus > :not(.on) .stay { display: none; } .tag.stay { color: var(--on-accent); background: var(--accent); }       /* the text that stays */
 /* what can be done about the decisions */
 ul.todo { list-style: none; padding-block: .6rem; } .todo li { padding: .65rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .todo li:first-child { border-top: 0; }
 .todo li > .row { gap: .1rem .6rem; margin: 0; } .todo li > .row.settles { gap: .5rem; margin-top: .6rem; } .same { justify-content: space-between; } .same > span { flex: 1 1 14rem; overflow-wrap: anywhere; }
@@ -386,7 +386,7 @@ progress { display: block; width: 100%; height: .5rem; margin: .5rem 0; accent-c
 .tree ul { list-style: none; margin: 0; padding: 0; } .tree > ul > li + li { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); } .tree li { overflow-wrap: anywhere; } .tree .row { gap: .1rem .6rem; margin: 0; }
 .tree li li { position: relative; margin-left: .4rem; padding: .6rem 0 0 1.4rem; } .tree li li::before { content: ""; position: absolute; left: 0; top: 0; width: 1rem; height: 1.5rem; border: solid var(--line); border-width: 0 0 2px 2px; border-bottom-left-radius: 8px; } .tree li li:not(:last-child)::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--line); }
 .unkept { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; } .unkept p { flex: 1 1 18rem; margin: 0; } .tree .suggested { margin: .4rem 0; padding: .6rem .8rem; border-radius: .5rem; background: var(--tint); } .suggested p { margin: 0 0 .3rem; } .suggested .row { gap: .4rem 1rem; }
-.stays { position: sticky; top: 0; z-index: 2; }        /* the button that settles a long page stays in sight */
+.stays { position: sticky; top: 0; z-index: 2; }        .stays > [role=status] { flex-basis: 100%; margin: 0; }        /* the button that settles a long page stays in sight, and so does what was just done */
 .pairs > li { padding: .85rem 1.25rem; } .pairs details { margin: 0 0 .5rem; } .pairs summary { color: var(--ink); font-weight: 400; } .pairs .excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .pairs details[open] .excerpt { display: none; }
 .pairs .proposed { list-style: none; margin: 0; padding: 0 0 0 .5rem; border-left: 2px solid var(--line); } .pairs .proposed > li { padding: .1rem 0 .1rem .75rem; } .pairs .about { flex: 1; min-width: 0; padding: .55rem 0; overflow-wrap: anywhere; } .loose { margin-top: 1.25rem; }
 .list.pairs > li > div { padding: 0; }

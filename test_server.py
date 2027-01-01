@@ -1235,7 +1235,7 @@ def test_duplicates_are_kept(tmp_path):
         h.stop(); h.start(); h.sign_in(); asked.clear(); assert groups() == first and ui("doubles")["made_at"] == made and "List made" in page() and not asked
         send(a, "fonts", "No web fonts in the files"); d = ui("doubles"); assert d["since"] == 1 and {g["topics"][0] for g in d["groups"]} == set(first) and "1 imported item came or changed since then and is not compared yet" in page()
         # pages: the button says that it settles only the page that one sees
-        one = page(); assert one.count('name="ids"') == 10 and "Remove the duplicates on this page" in one and "Select all on this page" in one and "Page 1 of 2" in one and "doubles&amp;2" in one
+        one = page(); assert one.count('name="ids"') == 10 and "Remove selected duplicates" in one and one.count("Keep this text") == 10 and "Select all on this page" in one and "Page 1 of 2" in one and "doubles&amp;2" in one
         rest = page("doubles&2"); assert rest.count('name="ids"') == 1 and "Page 2 of 2" in rest and "doubles&amp;2&quot;" not in rest
         # what is settled leaves the list, and Undo brings it back
         g = first["speed"]; done = ui("settle-doubles", ids=[key(g)], **{f"text-{key(g)}": "Be fast, but polite"}); assert set(groups()) == set(first) - {"speed"} and ui("doubles")["since"] == 1; told = page(after={"action": "settle-doubles", "sent": {}, "answer": done}); assert "Removed 1 duplicate. " in told and "Undo" in told
@@ -1251,6 +1251,30 @@ def test_duplicates_are_kept(tmp_path):
         assert g["changed"] and "error" in ui("settle-doubles", ids=[key(g)])
         asked.clear(); ui("search-doubles"); at = len(asked); ui("search-doubles"); assert [x for x in asked[at:] if x != "ping"] == []
         h.ui("delete", project="crawler"); con = sqlite3.connect(tmp_path / "t.db"); assert [con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("doubles", "compared")] == [0, 0]; con.close()
+    finally: ep.shutdown(); ep.server_close(); h.stop()
+
+
+def test_one_group_of_duplicates_is_settled_by_itself(tmp_path):
+    """Its own buttons: kept at once as the current entry, later, both, or the current entry replaced. The others stay as they are."""
+    ep = http.server.ThreadingHTTPServer(("127.0.0.1", EMBED_PORT), FakeSubjects); threading.Thread(target=ep.serve_forever, daemon=True).start(); h = Hub(tmp_path, vectors=True); h.config.write_text(h.config.read_text().replace('"stand-in"', '"embeddinggemma"')); h.start()
+    try:
+        h.sign_in(); h.ui("new-project", project="crawler"); a, b = ((*h.file("crawler", f"pc-{n}"), "claude-code") for n in "ab"); ui = lambda n, **v: h.ui(n, project="crawler", **v)
+        for who, last in ((a, ""), (b, " today")):
+            for topic, text in (("database", "The crawled data is kept in DuckDB"), ("robots", "We always obey the robots file"), ("speed", "Be fast")): assert h.call(who, "propose", topic=topic, content=text + last, kind="decision", reason="Rule in the project's CLAUDE.md.")["status"] == "proposed"
+        ui("search-doubles"); groups = lambda: {g["topics"][0]: g for g in ui("doubles")["groups"]}; key = lambda g: "-".join(map(str, g["ids"])); g = groups(); assert set(g) == {"database", "robots", "speed"}
+        entries = lambda: {e["topic"]: e["content"] for e in ui("entries")["entries"]}; page = lambda after=None: h.html("page", path="crawler", tab="doubles", after=after)[1]
+        k = key(g["database"]); v = {"only": k, "ids": [key(g["speed"])], f"text-{k}": "All crawled data is in DuckDB", f"topic-{k}": "database"}
+        done = ui("settle-doubles", keep=True, **v); assert done["kept"]["entries"] == 1 and entries() == {"database": "All crawled data is in DuckDB"} and set(groups()) == {"robots", "speed"} and {i["topic"] for i in ui("proposals")["items"]} == {"robots", "speed"}
+        assert "has this text as its current entry now" in page({"action": "settle-doubles", "sent": {}, "answer": done})
+        # a topic that holds something else: nothing happens before the person saw it
+        k = key(g["robots"]); v = {"only": k, f"text-{k}": "Obey robots", f"topic-{k}": "database"}; before = ui("proposals"); assert ui("settle-doubles", keep=True, **v) == {"status": "taken", "topic": "database"} and ui("proposals") == before
+        window = h.html("replace-with-double", project="crawler", **v)[1]; assert "Replace the current entry?" in window and "All crawled data is in DuckDB" in window.replace("<mark>", "").replace("</mark>", "")
+        e = next(e for e in ui("entries")["entries"]); ui("settle-doubles", keep=True, replaces=[e["id"]], **v); assert entries() == {"database": "Obey robots"}
+        k = key(g["speed"]); ui("settle-doubles", only=k, **{f"text-{k}": "Be fast"}); assert [i["content"] for i in ui("proposals")["items"]] == ["Be fast"] and entries() == {"database": "Obey robots"}
+        # what the current entry says already
+        h.call(a, "propose", topic="port", content="The port is 7400", kind="decision", reason="CLAUDE.md"); ui("save", topic="port", kind="decision", content="The port is 7400 on all computers", reason="Firewall"); ui("search-doubles"); g = groups()["port"]; assert g["entry"]
+        said = page(); assert all(x in said for x in ("Keep the current entry", "Replace it with the imported text", "Edit the current entry", "Keep both", "Stays"))
+        assert "The port is 7400 on all computers" in h.html("edit-beside", project="crawler", topic="port", ids=g["ids"])[1] and 'value="port-2"' in h.html("own-topics", project="crawler", ids=g["ids"], beside="port")[1]
     finally: ep.shutdown(); ep.server_close(); h.stop()
 
 
@@ -1906,7 +1930,7 @@ def test_items_that_say_the_same(tmp_path):
         # the stand-in finds all on one subject equal, so only the words decide here
         topic = {i["id"]: i["topic"] for i in ui("proposals")["items"]}; by = {topic[g["ids"][0]]: g for g in found()}
         assert by["database"]["text"] == "All of the crawled data is kept in DuckDB" and by["database"]["added"] == [] and by["robots"]["doubts"] and found()[0]["doubts"] and "port" not in by
-        page = h.html("page", path="crawler", tab="doubles")[1]; assert page.count('name="ids"') == page.count(" checked") == len(by) and "May contradict" in page and "<mark>" in page and "The longer text says it all" in page
+        page = h.html("page", path="crawler", tab="doubles")[1]; assert page.count('name="ids"') == page.count(" checked") == len(by) and "May contradict" in page and "<mark>" in page and "The text that stays" in page
         key = {t: "-".join(map(str, g["ids"])) for t, g in by.items()}; everything = {f"text-{key[t]}": g["text"] for t, g in by.items()}
         before = ui("proposals")["items"]; done = ui("settle-doubles", ids=list(key.values()), **everything | {f"text-{key['speed']}": "Speed matters most"}); assert done["stay"] == len(by) and len(done["made"]) >= 1
         now = waiting(); assert ui("doubles")["groups"] == [] and "There are no duplicates" in text("doubles") and "All of the crawled data is kept in DuckDB" in now and "Speed matters most" in now and len(ui("proposals")["items"]) == len({i["topic"] for i in before})
@@ -1982,7 +2006,8 @@ def test_one_text_of_several():
     text, added, doubts = one(long, "Redirects are followed up to 5 hops"); assert added == ["Redirects are followed up to 5 hops."] and doubts[0][1].endswith("10 hops.")
     assert one(long, "Pictures load at the end.", "At the end pictures load.")[1] in (["Pictures load at the end."], ["Pictures load at the end.", "At the end pictures load."])
     for a, b in (("Retry 3 times", "Try again 5 times"), ("We store it in DuckDB", "We store it in SQLite"), ("Speed matters more than memory", "Memory matters more than speed"), ("The crawl is breadth first.", "The crawl is depth first."), ("Cookies are not kept", "Cookies are kept")): assert server.clash(a, b, b, 0.05) and server.clash(b, a, a, 0.05), a
-    for a, b in (("Retry failed pages 3 times.", "A failed page is tried again three times."), ("Tests don't use the network", "Never use the network in tests"), ("Images are not downloaded.", "Images are never downloaded."), ("After 3 slow answers in a row the crawler waits 10 seconds.", "The crawler waits 10 seconds after 3 slow answers in a row."), ("The robots file of a site is always obeyed", "Always obey the robots file of a site")): assert not server.clash(a, b, b, 0.05), a
+    for a, b in (("Retry failed pages 3 times.", "A failed page is tried again three times."), ("Tests don't use the network", "Never use the network in tests"), ("Images are not downloaded.", "Images are never downloaded."), ("After 3 slow answers in a row the crawler waits 10 seconds.", "The crawler waits 10 seconds after 3 slow answers in a row."), ("The robots file of a site is always obeyed", "Always obey the robots file of a site"),
+        ("Put the limit in every ticket, and see a ticket without it as worth fixing.", "Put the limit in every ticket; a ticket without it is worth fixing; an order that stops at night is filed by its number, not as random.")): assert not server.clash(a, b, b, 0.05), a
 
 
 def test_project_files_are_read_once(two, hub):
@@ -4242,7 +4267,8 @@ def test_setup_versions(hub, tmp_path):
     def start(installed): (program / "CHANGELOG.md").write_text(f"## [{installed}] - 2026-01-01\n"); return Terminal(["bash", str(HERE / "setup.sh")], tmp_path, env)
     for installed, words in (("0.1.0", f"brings the newer version {ours}"), (ours, f"Version {ours} is installed already, so there is nothing to update."), ("99.0.0", "older than the installed 99.0.0")):
         number = f"Number [{2 if installed == ours else 1}]"; t = start(installed); text = t.until(number); assert "  0  Exit" in text and f"MemorAIse! ver {installed}\nInstalled in {program}\n\nSettings:\n" in text and words in text, text; t.type("x"); t.until(number); t.type("0"); status, said = t.end(); assert status == 0 and "Nothing was changed." in said
-    t = start(ours); t.until("Number [2]"); t.type(""); t.until("or 0 to exit"); t.type("1"); t.until("Who should reach"); t.type("0"); status, said = t.end(); assert status == 0 and "Nothing was changed." in said          # Enter goes to the settings
+    t = start(ours); t.until("Number [2]"); t.type(""); assert "  0  Return to the previous menu" in t.until("one to change: "); t.type("1"); t.until("Who should reach"); t.type("0")          # one step back each time, and only the first menu ends it
+    t.until("one to change: "); t.type("2"); t.until("first free one"); t.type("7411"); t.until("one to change: "); t.type("0"); t.until("Drop them?"); t.type("y"); t.until("Number [2]"); t.type("0"); status, said = t.end(); assert status == 0 and "Nothing was changed." in said          # Enter goes to the settings
     t = start("99.0.0"); t.until("Number [1]"); t.type("1"); t.until("[y/N]"); t.type(""); status, said = t.end()                             # Enter keeps the newer one
     assert status and "Version 99.0.0 stays" in said and (program / "CHANGELOG.md").read_text().startswith("## [99.0.0]") and not (program / "server.py").exists()
     # the router's name, from the domain it gives

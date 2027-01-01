@@ -76,8 +76,9 @@ function Stop-Server {
 function Read-Answer($Question, $Default) {
     $answer = ''
     if (-not [Console]::IsInputRedirected) {
-        try { $answer = Read-Host "$Question [$(if ($Default -eq 'yes') { 'Y/n' } else { 'y/N' })]" } catch { }        # nobody can answer here
+        try { $answer = Read-Host "$Question [$(if ($Default -eq 'yes') { 'Y/n' } else { 'y/N' })$(if ($script:Inside) { ', 0 = back' })]" } catch { }        # nobody can answer here
     }
+    if ($script:Inside -and "$answer".Trim() -eq '0') { throw $Back }
     if ($answer -match '^y') { 'yes' } elseif ($answer -match '^n') { 'no' } else { $Default }
 }
 
@@ -85,14 +86,16 @@ function Test-CanAsk { -not [Console]::IsInputRedirected }
 
 # Returns the number of the chosen answer
 $Left = 'Nothing was changed.'           # what 0 = exit throws. Not "exit", which would close the window of someone who pasted the command
+$Back = 'Back to the menu.'               # what 0 throws in a question below the first menu, which then shows the menu again
+$Inside = $false                         # whether such a question is open
 function Read-Choice($Question, $Default, $Answers) {
     Write-Host "`n$Question"
     for ($n = 1; $n -le $Answers.Count; $n++) { Write-Host "  $n  $($Answers[$n - 1])" }
-    Write-Host '  0  Exit'
+    Write-Host "  0  $(if ($script:Inside) { 'Return to the previous menu' } else { 'Exit' })"
     while ($true) {
         $answer = "$(Read-Host "Number [$Default]")".Trim()
         if (-not $answer) { return $Default }
-        if ($answer -eq '0') { throw $Left }
+        if ($answer -eq '0') { throw $(if ($script:Inside) { $Back } else { $Left }) }
         if ($answer -match '^\d{1,3}$' -and [int]$answer -ge 1 -and [int]$answer -le $Answers.Count) { return [int]$answer }
         Write-Host "Type a number from 0 to $($Answers.Count)."
     }
@@ -102,7 +105,8 @@ function Read-Choice($Question, $Default, $Answers) {
 function Read-Folder($Question, $File, $Missing) {
     while ($true) {
         Write-Host "`n$Question"
-        $answer = "$(Read-Host "[$PWD]")".Trim().Trim('"', "'")
+        $answer = "$(Read-Host "$(if ($script:Inside) { '0 = back ' })[$PWD]")".Trim().Trim('"', "'")
+        if ($script:Inside -and $answer -eq '0') { throw $Back }
         if (-not $answer) { $answer = "$PWD" }
         if ($answer -match '^~') { $answer = "$HOME$($answer.Substring(1))" }
         if (-not (Test-Path -LiteralPath $answer -PathType Container)) { Write-Host "There is no folder $answer."; continue }
@@ -265,6 +269,7 @@ function Read-Search {
             4 { return 'none' }
             3 {
                 $answer = "$(Read-Host "Its address, such as http://192.168.1.20:8081$(if ($running) { " [$running]" })")"
+                if ($script:Inside -and $answer -eq '0') { continue }
                 $found = if ($answer -or $running) { Find-Embeddings $(if ($answer) { $answer } else { $running }) }
                 if ($found) { return $found }
                 Write-Host 'No embedding server answers there.'
@@ -502,6 +507,7 @@ function Install-Server {
         $ports = [regex]::Match([IO.File]::ReadAllText($(if (Test-Path $settings) { $settings } else { Join-Path $part 'MemorAIse.toml' })), '(?m)^port = "?([\d-]+)').Groups[1].Value
         $open = if ($Lan) { Open-Firewall $ports } else { $true }
 
+        $script:Inside = $false                                # from here on there is no way back to the menu
         # A server that runs keeps its files, libraries and settings until the question below. Windows can't move the libraries
         # into place, so this downloads them, and the same again after the question takes only a moment
         Write-Host 'Installing Python and the libraries...'
@@ -706,13 +712,21 @@ function Connect-Folder {
     if ($found.Count -gt 2 -or ($found.Count -eq 2 -and $found.Name -notcontains 'MemorAIse.project.toml')) { throw "$project has more than one project file: $($found.Name -join ', '). Keep the one for this project and this computer, and delete or move the others." }
     $url = if ($found.Count) { [regex]::Match([IO.File]::ReadAllText($found[0].FullName), '(?m)^\s*url\s*=\s*"([^"]*)"').Groups[1].Value }
         elseif ($Server) { $Server }
-        else { (Read-Host "The server's address, such as http://192.168.1.20:7400").Trim() }
+        else { "$(Read-Host "The server's address, such as http://192.168.1.20:7400$(if ($script:Inside) { '. 0 = back' })")".Trim() }
+    if ($script:Inside -and $url -eq '0') { throw $Back }
     Push-Location -LiteralPath $project
     try { Connect-Agents $url } finally { Pop-Location }
 }
 
-# The questions, when it is started without options
+# The questions, when it is started without options. 0 in one of them comes back here
 function Show-Menu {
+    while ($true) {
+        $script:Inside = $script:OnlyHere = $script:AskSearch = $script:Lan = $false
+        try { Show-OneMenu; return } catch { if ("$_" -ne $Back) { throw } }
+    }
+}
+
+function Show-OneMenu {
     $settings = Get-Settings
     $installed = (Test-Path $settings) -and (Test-Path (Join-Path $Folder '.venv\Scripts\python.exe'))
     $answers = @($(if ($installed) { 'Update the server on this computer' } else { 'Install the server on this computer' }), "Connect the agents in a project's folder to a server")
@@ -726,7 +740,9 @@ function Show-Menu {
         else { Write-Host "Version $next is installed already, so there is nothing to update."; $first = 2; $answers[0] = "Install $next again" }
     }
     if ($installed) { $answers += 'Choose the models for search and for drafts, and update the server', 'Remove the server from this computer. Your data stays' }
-    switch (Read-Choice 'What do you want to do?' $first $answers) {
+    $choice = Read-Choice 'What do you want to do?' $first $answers
+    $script:Inside = $true
+    switch ($choice) {
         1 {
             $address = if ($installed) { [regex]::Match([IO.File]::ReadAllText($settings), '(?m)^host = "([^"]*)"').Groups[1].Value } else { '127.0.0.1' }
             if ($address -in '127.0.0.1', '0.0.0.0') {         # another address was set by hand, so it stays

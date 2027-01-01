@@ -59,13 +59,13 @@ stopped() {             # stopped WHAT WHY: a failure is plain at a glance, in r
   else printf '\n✗ %s %s\n' "$1" "$2" >&2; fi
 }
 fail() { stopped "Setup stopped:" "$*"; exit 1; }
-ask() {                 # ask QUESTION DEFAULT: prints yes or no. The keyboard is /dev/tty, because the script itself can arrive through standard input
+ask() {                 # ask QUESTION DEFAULT: prints yes or no, or back. The keyboard is /dev/tty, because the script itself can arrive through standard input
   local answer=""
   if { : < /dev/tty; } 2>/dev/null; then
-    printf '%s [%s] ' "$1" "$([ "$2" = yes ] && echo Y/n || echo y/N)" > /dev/tty
+    printf '%s [%s%s] ' "$1" "$([ "$2" = yes ] && echo Y/n || echo y/N)" "${BACK:+, 0 = back}" > /dev/tty
     read -r answer < /dev/tty || true
   fi
-  case "$answer" in [Yy]*) echo yes ;; [Nn]*) echo no ;; *) echo "$2" ;; esac
+  case "$answer${BACK:+.}" in 0.) echo back ;; [Yy]*) echo yes ;; [Nn]*) echo no ;; *) echo "$2" ;; esac
 }
 
 header() { say "" "MemorAIse! ver ${1:-unknown}" "$2" ""; }          # header VERSION WHERE: every start of setup.sh, update.sh and the connect command opens with this
@@ -83,9 +83,12 @@ older() {               # older A B: whether version A came before B
 
 can_ask() { { : < /dev/tty; } 2>/dev/null; }
 leave() { say "" "Nothing was changed."; [ -z "${MEMORAISE_PREPARE:-}" ] || exit 1; exit 0; }           # so that update.sh doesn't go on
-choose() {              # choose QUESTION DEFAULT ANSWER...: prints the number of the chosen answer. 0 = exit, for which the caller runs leave
+BACK=""                 # what 0 does in a question below a menu: go one step back. Empty in the first menu, where 0 is Exit
+RETURN="Return to the previous menu"
+WENT=""                 # back, after a question that was answered with 0
+choose() {              # choose QUESTION DEFAULT ANSWER...: prints the number of the chosen answer. 0 = exit or back, which the caller does
   local question="$1" default="$2" answer n=0; shift 2
-  { say "" "$question"; for answer in "$@"; do n=$((n + 1)); say "  $n  $answer"; done; say "  0  Exit"; } > /dev/tty
+  { say "" "$question"; for answer in "$@"; do n=$((n + 1)); say "  $n  $answer"; done; say "  0  ${BACK:-Exit}"; } > /dev/tty
   while true; do
     printf 'Number [%s]: ' "$default" > /dev/tty
     read -r answer < /dev/tty || fail "nothing was changed"
@@ -97,8 +100,9 @@ choose() {              # choose QUESTION DEFAULT ANSWER...: prints the number o
 ask_folder() {          # ask_folder QUESTION FILE MISSING: prints a folder that holds FILE, or any folder if FILE is empty. Enter means the current folder
   local answer
   while true; do
-    printf '\n%s\n[%s]: ' "$1" "$PWD" > /dev/tty
+    printf '\n%s\n%s[%s]: ' "$1" "${BACK:+0 = back }" "$PWD" > /dev/tty
     read -r answer < /dev/tty || fail "nothing was changed"
+    if [ "$answer${BACK:+.}" = 0. ]; then echo 0; return; fi
     answer="${answer#[\"\']}"; answer="${answer%[\"\']}"; answer="${answer:-$PWD}"
     case "$answer" in "~"|"~/"*) answer="$HOME${answer#\~}" ;; esac
     if (cd "$answer" 2>/dev/null && { [ -z "$2" ] || compgen -G "$2" > /dev/null; }); then (cd "$answer" && pwd); return; fi
@@ -304,7 +308,7 @@ database_in() {         # the database's whole path
 }
 prompt() {              # prompt QUESTION CURRENT: prints the answer, or CURRENT after Enter
   local answer
-  printf '%s%s: ' "$1" "${2:+ [$2]}" > /dev/tty
+  printf '%s%s%s: ' "$1" "${BACK:+. 0 = back}" "${2:+ [$2]}" > /dev/tty
   read -r answer < /dev/tty || fail "nothing was changed"
   echo "${answer:-$2}"
 }
@@ -388,7 +392,7 @@ use_built_in() { change search vectors true; change search built_in_model true; 
 use_none() { change search vectors false; change search embedding_url '""'; }
 
 edit_search() {         # asks how search by meaning works. Sets SEARCH, and the draft unless something has to be installed first
-  local program url="" known default=1 value
+  local program url="" known default=1 value; WENT=""
   program="$(find_llama)"; known="$(url_in "$DRAFT")"
   if [ -f "$FOLDER/embedding-server" ] && [ -n "$known" ]; then default=2
   else
@@ -406,12 +410,13 @@ edit_search() {         # asks how search by meaning works. Sets SEARCH, and the
       "An embedding server that already runs$([ -z "$url" ] || echo ", such as the one found at $url")" \
       "None. Search goes by words only, and there are no possible overlaps")"
     case "$value" in
-      0) leave ;;
+      0) if [ -n "$BACK" ]; then WENT=back; return; fi; leave ;;
       1) SEARCH=built-in; use_built_in; return ;;
       2) SEARCH=llama.cpp; change search vectors true; return ;;
       4) SEARCH=none; use_none; return ;;
       3)
         value="$(prompt "Its address, such as http://192.168.1.20:8081" "$url")"
+        if [ "$value${BACK:+.}" = 0. ]; then continue; fi
         if [ -n "$value" ] && use_server "$value" > /dev/tty; then SEARCH=server; return; fi
         say "No embedding server answers there." > /dev/tty ;;
     esac
@@ -441,7 +446,7 @@ need_llama() {          # prints the llama.cpp program, and installs it first if
 }
 
 edit_text() {           # asks whether a text model writes drafts. Sets TEXT, and the draft unless llama.cpp has to be installed first
-  local program now=no; program="$(find_llama)"
+  local program now=no answer; program="$(find_llama)"; WENT=""
   if [ -f "$FOLDER/memoraise" ] && ! grep -q '^TEXT_MODEL ' "$FOLDER/server.py"; then say "Update the server first. Then it can use a text model." > /dev/tty; return; fi
   case "$(setting "$DRAFT" text_model program)" in ""|'""') ;; *) now=yes ;; esac
   { say "" "A second model, Ministral 3 3B, can suggest clearer wording, and one text for" "several topics. You accept, edit or refuse. It runs on this computer too, in"
@@ -449,7 +454,9 @@ edit_text() {           # asks whether a text model writes drafts. Sets TEXT, an
     [ -f "$TEXT_GGUF" ] || say "  Download  2.15 GB, in the background"
     say "  Memory    3 GB, only while it writes"
     [ -n "$program" ] || say "  Also      installs llama.cpp"; } > /dev/tty
-  TEXT="$(ask "Use it?" $now)"
+  answer="$(ask "Use it?" $now)"
+  if [ "$answer" = back ]; then WENT=back; return; fi
+  TEXT="$answer"
   if [ "$TEXT" = no ]; then change text_model program '""'; elif [ -n "$program" ]; then change text_model program "\"$program\""; fi
 }
 
@@ -571,54 +578,63 @@ show_settings() {       # show_settings FILE AUTOSTART FIREWALL
       "  8  Text model for drafts       $(show_text "$1")" > /dev/tty
 }
 
-ask_wall() {            # asks whether to open the firewall, if there is one. Prints open, closed, none or unknown
+ask_wall() {            # asks whether to open the firewall, if there is one. Prints open, closed, none, unknown or back
   local wall; wall="$(firewall_now "$1")"
   if [ "$wall" = closed ]; then
     if [ "$(firewall_in_use)" = macos ]; then wall="The macOS firewall works per program, so this can't be limited to your local network.
 Let MemorAIse! through it?"
     else wall="Open port $1 in the firewall ($(firewall_in_use)), only for your local network $(networks | sed "s# 100.64.0.0/10# and for Tailscale#")?"; fi
-    if [ "$(ask "$wall
-This needs your administrator password." "${2:-no}")" = yes ]; then wall=open; else wall=closed; fi
+    case "$(ask "$wall
+This needs your administrator password." "${2:-no}")" in yes) wall=open ;; back) wall=back ;; *) wall=closed ;; esac
   fi
   echo "$wall"
 }
 
 edit_settings() {       # edit_settings FILE NEW: lets the person change the settings of a copy, DRAFT. Sets AUTOSTART and WALL
-  local number host ports value
+  local number host ports value step=1 wall BACK="$RETURN" was_auto was_wall
   temporary; DRAFT="$part/draft"; cat "$1" > "$DRAFT"
   AUTOSTART="$(service autostart)"; AUTOSTART="${AUTOSTART:-yes}"
   WALL="$(firewall_now "$(ports_in "$DRAFT")")"
-  DATABASE=""
+  DATABASE="" SEARCH="" TEXT="" was_auto="$AUTOSTART" was_wall="$WALL"
   if [ -n "$2" ]; then
     if [ "$(database_in "$1")" = "$FOLDER/MemorAIse.db" ]; then DATABASE="$DATA"; fi
-    edit_reach
-    edit_search
-    edit_text
+    while [ $step -lt 4 ]; do
+      case $step in 1) edit_reach ;; 2) edit_search ;; 3) edit_text ;; esac
+      if [ -z "$WENT" ]; then step=$((step + 1)); elif [ $step = 1 ]; then return; else step=$((step - 1)); fi
+    done
   fi
   while true; do
     say "" "$([ -n "$2" ] && echo "The settings for the new server:" || echo "The settings:")" > /dev/tty
-    show_settings "$DRAFT" "$AUTOSTART" "$WALL"
+    show_settings "$DRAFT" "$AUTOSTART" "$WALL"; say "  0  $RETURN" > /dev/tty
     while true; do
-      number="$(prompt "Press Enter to use these, or type the number of one to change, or 0 to exit" "")"
-      case "$number" in 0) leave ;; ""|[1-8]) break ;; *) say "Type a number from 0 to 8, or only press Enter." > /dev/tty ;; esac
+      number="$(BACK=""; prompt "Press Enter to use these, or type the number of one to change" "")"
+      case "$number" in ""|0|[1-8]) break ;; *) say "Type a number from 0 to 8, or only press Enter." > /dev/tty ;; esac
     done
     host="$(host_in "$DRAFT")"; ports="$(ports_in "$DRAFT")"
     case "$number" in
-      "") return ;;
+      "") WENT=""; return ;;
+      0)
+        if { [ -z "$2" ] && cmp -s "$1" "$DRAFT" && [ "$AUTOSTART$WALL$DATABASE$SEARCH" = "$was_auto$was_wall" ] && [ "$TEXT" != yes ]; } ||
+          [ "$(BACK=""; ask "These settings are not in use yet. Drop them?" no)" = yes ]; then WENT=back; return; fi ;;
       1) edit_reach ;;
       2)
         while true; do
           value="$(prompt "Port, or a range such as 7400-7410 to use the first free one" "$ports" | tr -d ' ')"
+          if [ "$value" = 0 ]; then continue 2; fi
           if [[ "$value" =~ ^([1-9][0-9]{0,4})(-([1-9][0-9]{0,4}))?$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[3]:-65535}" ] && [ "${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}" -le 65535 ]; then break; fi
           say "A port is a number from 1 to 65535." > /dev/tty
         done
-        case "$value" in "$ports") ;; *-*) change server port "\"$value\"" ;; *) change server port "$value" ;; esac
-        if [ "$value" != "$ports" ] && [ "$host" = 0.0.0.0 ]; then WALL="$(ask_wall "$value" "$([ "$WALL" = open ] && echo yes || echo no)")"; fi ;;
-      3) AUTOSTART="$(ask "Start MemorAIse! automatically with this computer?" "$AUTOSTART")" ;;
+        if [ "$value" != "$ports" ] && [ "$host" = 0.0.0.0 ]; then
+          wall="$(ask_wall "$value" "$([ "$WALL" = open ] && echo yes || echo no)")"
+          if [ "$wall" = back ]; then continue; fi
+          WALL="$wall"
+        fi
+        case "$value" in "$ports") ;; *-*) change server port "\"$value\"" ;; *) change server port "$value" ;; esac ;;
+      3) value="$(ask "Start MemorAIse! automatically with this computer?" "$AUTOSTART")"; [ "$value" = back ] || AUTOSTART="$value" ;;
       4)
         case "$host $WALL" in
           0.0.0.0\ open) if [ "$(ask "Close the firewall for MemorAIse! again?" no)" = yes ]; then WALL=closed; fi ;;
-          0.0.0.0\ closed) WALL="$(ask_wall "$ports" yes)" ;;
+          0.0.0.0\ closed) wall="$(ask_wall "$ports" yes)"; [ "$wall" = back ] || WALL="$wall" ;;
           0.0.0.0*) say "There is nothing to change here." > /dev/tty ;;
           *) say "The firewall only matters if other computers can reach the server. Change number 1 first." > /dev/tty ;;
         esac ;;
@@ -631,51 +647,55 @@ edit_settings() {       # edit_settings FILE NEW: lets the person change the set
 }
 
 edit_reach() {
-  local host; host="$(host_in "$DRAFT")"
-  case "$(choose "Who should reach the server?" "$([ "$host" = 0.0.0.0 ] && echo 2 || echo 1)" "Only this computer" "Every computer on your local network")" in
-    0) leave ;;
-    1) change server host '"127.0.0.1"' ;;
-    2) change server host '"0.0.0.0"'; WALL="$(ask_wall "$(ports_in "$DRAFT")")" ;;
-  esac
+  local host wall
+  while true; do
+    WENT=""; host="$(host_in "$DRAFT")"
+    case "$(choose "Who should reach the server?" "$([ "$host" = 0.0.0.0 ] && echo 2 || echo 1)" "Only this computer" "Every computer on your local network")" in
+      0) WENT=back; return ;;
+      1) change server host '"127.0.0.1"'; return ;;
+      2) wall="$(ask_wall "$(ports_in "$DRAFT")")"; if [ "$wall" != back ]; then change server host '"0.0.0.0"'; WALL="$wall"; return; fi ;;
+    esac
+  done
 }
 
-edit_backups() {
-  local value list item good
+edit_backups() {        # four questions, and 0 goes back to the one before
+  local value list item good step=1
   for item in times days keep_days folder; do
     case "$(backup_in "$DRAFT" $item)" in "(set by hand)") say "$item was set by hand, in a way that can't be changed here. Edit it in MemorAIse.toml." > /dev/tty; return ;; esac
   done
+  cat "$DRAFT" > "$DRAFT.before"
   while true; do
-    value="$(prompt "Times, such as 03:00 or 12:30 23:00, or off" "$(backup_in "$DRAFT" times | sed 's/^$/off/')")"
-    [ "$value" != off ] || { change backup times '[]'; return; }
     list="" good=yes
-    for item in ${value//,/ }; do
-      if [[ "$item" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then list="$list${list:+, }\"$item\""; else good=no; fi
-    done
-    if [ $good = yes ] && [ -n "$list" ]; then change backup times "[$list]"; break; fi
-    say "Write times as 03:00, with spaces between them." > /dev/tty
-  done
-  while true; do
-    value="$(prompt "Days, such as monday friday, or every day" "$(backup_in "$DRAFT" days | sed 's/^$/every day/')" | tr 'A-Z' 'a-z')"
-    list="" good=yes
-    if [ "$value" != "every day" ]; then
-      for item in ${value//,/ }; do
-        case "$item" in monday|tuesday|wednesday|thursday|friday|saturday|sunday) list="$list${list:+, }\"$item\"" ;; *) good=no ;; esac
-      done
-    fi
-    if [ $good = yes ]; then change backup days "[$list]"; break; fi
-    say "Write weekdays in full, with spaces between them, or every day." > /dev/tty
-  done
-  while true; do
-    value="$(prompt "Keep for how many days" "$(backup_in "$DRAFT" keep_days)")"
-    if [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]]; then change backup keep_days "$value"; break; fi
-    say "Type a number of 1 or more." > /dev/tty
-  done
-  while true; do
-    value="$(prompt "Folder. A name alone is a folder beside the database" "$(backup_in "$DRAFT" folder)")"
-    case "$value" in *[\"\\#\&]*) say "Choose a folder without quotes, #, & and backslashes." > /dev/tty; continue ;; esac
-    case "$value" in /*|"~"*) case "$value" in "~"*) item="$HOME${value#\~}" ;; *) item="$value" ;; esac
-      [ -d "$item" ] || { say "There is no folder $item. Make it first, so that it is on the right disk." > /dev/tty; continue; } ;; esac
-    change backup folder "\"$value\""; break
+    case $step in
+      0) cat "$DRAFT.before" > "$DRAFT"; return ;;
+      1)
+        value="$(prompt "Times, such as 03:00 or 12:30 23:00, or off" "$(backup_in "$DRAFT" times | sed 's/^$/off/')")"
+        case "$value" in 0) step=0; continue ;; off) change backup times '[]'; return ;; esac
+        for item in ${value//,/ }; do
+          if [[ "$item" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then list="$list${list:+, }\"$item\""; else good=no; fi
+        done
+        if [ $good = yes ] && [ -n "$list" ]; then change backup times "[$list]"; step=2; else say "Write times as 03:00, with spaces between them." > /dev/tty; fi ;;
+      2)
+        value="$(prompt "Days, such as monday friday, or every day" "$(backup_in "$DRAFT" days | sed 's/^$/every day/')" | tr 'A-Z' 'a-z')"
+        if [ "$value" = 0 ]; then step=1; continue; fi
+        if [ "$value" != "every day" ]; then
+          for item in ${value//,/ }; do
+            case "$item" in monday|tuesday|wednesday|thursday|friday|saturday|sunday) list="$list${list:+, }\"$item\"" ;; *) good=no ;; esac
+          done
+        fi
+        if [ $good = yes ]; then change backup days "[$list]"; step=3; else say "Write weekdays in full, with spaces between them, or every day." > /dev/tty; fi ;;
+      3)
+        value="$(prompt "Keep for how many days" "$(backup_in "$DRAFT" keep_days)")"
+        if [ "$value" = 0 ]; then step=2
+        elif [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]]; then change backup keep_days "$value"; step=4
+        else say "Type a number of 1 or more." > /dev/tty; fi ;;
+      4)
+        value="$(prompt "Folder. A name alone is a folder beside the database" "$(backup_in "$DRAFT" folder)")"
+        case "$value" in 0) step=3; continue ;; *[\"\\#\&]*) say "Choose a folder without quotes, #, & and backslashes." > /dev/tty; continue ;; esac
+        case "$value" in /*|"~"*) case "$value" in "~"*) item="$HOME${value#\~}" ;; *) item="$value" ;; esac
+          [ -d "$item" ] || { say "There is no folder $item. Make it first, so that it is on the right disk." > /dev/tty; continue; } ;; esac
+        change backup folder "\"$value\""; return ;;
+    esac
   done
 }
 
@@ -684,6 +704,7 @@ edit_database() {       # edit_database NEW
   if [ -z "$1" ] && ! grep -q '"move-data"' "$FOLDER/server.py"; then say "Update the server first, which moves the database out of the program's folder." > /dev/tty; return; fi
   while true; do
     value="$(prompt "Folder on this computer for the database and its backups" "$(dirname "$now")")"
+    [ "$value" != 0 ] || return 0
     case "$value" in "~"|"~/"*) value="$HOME${value#\~}" ;; esac
     value="${value%/}"
     case "$value" in
@@ -717,6 +738,7 @@ change_settings() {     # for a server that is installed: applies them and resta
   local old="$SETTINGS" before lan=no wall database moved=""
   before="$(service autostart)"; wall="$(firewall_now "$(ports_in "$old")")"
   edit_settings "$old" ""
+  if [ "$WENT" = back ]; then DRAFT="" AUTOSTART="" DATABASE="" SEARCH="" TEXT=""; return; fi
   if cmp -s "$old" "$DRAFT" && [ "$AUTOSTART" = "${before:-yes}" ] && [ "$WALL" = "$wall" ] && [ -z "$DATABASE" ] && [ -z "$SEARCH" ] && [ "$TEXT" != yes ]; then say "" "Nothing was changed."; show_addresses; return; fi
   apply_search "$DRAFT"
   apply_text
@@ -1059,7 +1081,10 @@ connect() {             # connect URL [AGENT...]
 
 # ------------------------------------------------------------ questions, when it is started without options
 
-menu() {
+menu() {                # comes back here from a question that was answered with 0
+  while true; do WENT=""; one_menu; [ "$WENT" = back ] || return 0; done
+}
+one_menu() {
   local file host folder lan=no now next="" update="" first=1
   case "$SOURCE" in http*) ;; *) next="$(version "$SOURCE")" ;; esac
   program_header > /dev/tty
@@ -1072,7 +1097,7 @@ menu() {
       case "$(choose "What do you want to do?" 1 "Get the newest version, and keep these settings" "Change the settings" "Restart the server" "Connect the agents in a project's folder to a server" "Remove the server from this computer. Your data stays")" in
         0) leave ;;
         1) HEADED=yes bash "$FOLDER/update.sh" || exit $?; exit ;;       # this file may be another one now, so nothing more of it is read
-        2) change_settings ;; 3) prepare_service no "$file" no; run_service no "" ;; 4) ask_connect ;; 5) uninstall ;;
+        2) change_settings ;; 3) prepare_service no "$file" no; run_service no "" ;; 4) ask_connect menu ;; 5) uninstall ;;
       esac
     else
       update="Update the server${next:+ to $next}, and keep these settings"
@@ -1083,25 +1108,27 @@ menu() {
       elif older "$now" "$next"; then say "" "This setup brings the newer version $next." > /dev/tty
       else say "" "Version $next is installed already, so there is nothing to update." > /dev/tty; first=2; update="Install $next again, and keep these settings"; fi
       case "$(choose "What do you want to do?" $first "$update" "Change the settings" "Connect the agents in a project's folder to a server" "Remove the server from this computer. Your data stays")" in
-        0) leave ;; 1) install_server no "" "" ;; 2) change_settings ;; 3) ask_connect ;; 4) uninstall ;;
+        0) leave ;; 1) install_server no "" "" ;; 2) change_settings ;; 3) ask_connect menu ;; 4) uninstall ;;
       esac
     fi
     return
   fi
   case "$(choose "What do you want to do?" 1 "Install the server on this computer" "Connect the agents in a project's folder to a server")" in
-    0) leave ;; 2) ask_connect; return ;;
+    0) leave ;; 2) ask_connect menu; return ;;
   esac
   need_source; temporary
   file="$SETTINGS"
   [ -f "$file" ] || { file="$part/first"; get MemorAIse.toml "$file"; }
   edit_settings "$file" new
+  if [ "$WENT" = back ]; then DRAFT="" AUTOSTART="" DATABASE="" SEARCH="" TEXT=""; return; fi
   [ "$(host_in "$DRAFT")" != 0.0.0.0 ] || lan=yes
   install_server $lan "$AUTOSTART" "$(wall_answer)"
 }
 
-ask_connect() {
-  local folder url=""
+ask_connect() {         # ask_connect [menu]: from a menu, 0 goes back to it
+  local folder url="" BACK="${1:+$RETURN}"
   folder="$(ask_folder "Which project's folder?" "" "")"
+  if [ "$folder" = 0 ]; then WENT=back; return; fi
   cd "$folder"
   set -- MemorAIse.project*.toml
   [ $# = 1 ] || { [ $# = 2 ] && [ -f MemorAIse.project.toml ]; } || fail "$folder has more than one project file: $*. Keep the one for this project and this computer, and delete or move the others."
@@ -1112,7 +1139,9 @@ ask_connect() {
     case "$url" in 0.0.0.0) url="$(addresses | head -1)" ;; 127.0.0.1) url=localhost ;; esac
     folder="$(ports_in "$SETTINGS")"; url="http://$url:${folder%%-*}"
   fi
-  connect "$(prompt "The server's address, such as http://192.168.1.20:7400" "$url")"
+  url="$(prompt "The server's address, such as http://192.168.1.20:7400" "$url")"
+  if [ "$url" = 0 ]; then ask_connect "${BACK:+menu}"; return; fi
+  connect "$url"
 }
 
 server_url() {          # the server that this script came from, or the one of the project in this folder

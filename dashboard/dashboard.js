@@ -187,6 +187,7 @@ async function act(e, d) {
   if (e.dataset.action) {
     const answer = await call(e.dataset.action, d), problem = JSON.parse(e.dataset.problems ?? "{}")[answer.status];
     if (problem) throw Error(problem);
+    if (answer.status === "taken") return open(await html(e.dataset.taken, { ...d, topic: answer.topic }));          // nothing was done yet: the person looks first
     if (/^(add|allow)-computer$/.test(e.dataset.action)) shown.add(answer.id);
     if (e.dataset.action === "retire") { row = ""; if (!box.open) setNamed(); }
     if (box.open) close();
@@ -198,6 +199,7 @@ async function act(e, d) {
     await new Promise((done, stop) => { arrived = { done, stop, back }; location.hash = e.dataset.go; });
   } }
 }
+let settled = -1;      // the place of the group of duplicates whose button was pressed last
 let arrived;           // what a button waits for, while its page is on the way
 
 // A button that started something is gray until that is finished, also if the page is drawn again meanwhile, and says so beside it when it takes a while.
@@ -623,6 +625,23 @@ const READY = {
     };
     for (const what of ["input", "change", "click"]) f.addEventListener(what, () => { if (what === "input") f.warned = false; setTimeout(f.look); });          // after what the field itself does
     f.look();
+  },
+  // What was written in the groups of a long list stays in this browser tab until it is settled, also when the page is drawn again
+  "[data-drafts]": e => {
+    const at = f => `draft ${e.dataset.drafts} ${f.name}`, fields = () => [...e.querySelectorAll("[name^='text-'], [name^='topic-']")], put = (f, v) => { const list = f.closest(".named"); if (list) list.set(v); else f.value = v; };
+    const was = new Map(fields().map(f => [f, f.value])), marks = () => { for (const two of e.querySelectorAll("[data-stays]")) {
+      const text = e.querySelector(`[name="${two.dataset.stays}"]`).value, on = [...two.children].find(x => JSON.parse(x.querySelector("[data-set]").dataset.set)[two.dataset.stays] === text);
+      if (on) for (const x of two.children) x.classList.toggle("on", x === on);
+    } };
+    for (const f of fields()) { const v = sessionStorage.getItem(at(f)); if (v !== null) put(f, v); }
+    const keep = () => setTimeout(() => { for (const f of was.keys()) if (f.value === was.get(f)) sessionStorage.removeItem(at(f)); else sessionStorage.setItem(at(f), f.value); marks(); });
+    for (const what of ["input", "change", "click"]) e.addEventListener(what, keep);
+    marks();
+    // After one is settled, the next one is right below the bar at the top
+    const groups = [...e.querySelectorAll("[data-ticks] > section")], bar = e.querySelector(".stays"), next = groups[Math.min(settled, groups.length - 1)];
+    if (settled >= 0 && next && bar.querySelector(":scope > [role=status]")) requestAnimationFrame(() => scrollBy(0, next.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 16));
+    settled = -1;
+    e.addEventListener("click", ev => { settled = ev.target.closest("button") ? groups.indexOf(ev.target.closest("[data-ticks] > section")) : -1; });
   },
   // The list came into a form that was there already
   "form #repositories": e => e.closest("form").look?.(),

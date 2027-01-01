@@ -206,7 +206,7 @@ A rewritten reason is refused if a number is missing or new, or if it shares les
 
 ## Imported items that say the same
 
-**Remove the duplicates** compares the texts of one topic sentence by sentence. The longest text stays. A sentence of another text is added unless the longest one has a sentence, a part of one, or two in a row that are near enough in meaning. The distance is worked out by sqlite-vec from the vectors of the search model.
+**Look for duplicates** compares the texts of one topic sentence by sentence. The longest text stays. A sentence of another text is added unless the longest one has a sentence, a part of one, or two in a row that are near enough in meaning. The distance is worked out by sqlite-vec from the vectors of the search model.
 
 What a search found is in the table `doubles`, with a fingerprint of every item that was compared, so that a later change is noticed. The vectors of the texts and their sentences are in the table `compared`. The next search takes them from there and puts the groups together afresh. Those of texts that no longer wait are deleted then.
 

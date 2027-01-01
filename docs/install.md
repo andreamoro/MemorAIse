@@ -40,6 +40,7 @@ The settings for the new server:
   6  Database                    /home/you/.local/share/MemorAIse/MemorAIse.db
   7  Search by meaning           the built-in model
   8  Text model for drafts       none
+  0  Return to the previous menu
 Press Enter to use these, or type the number of one to change:
 ```
 

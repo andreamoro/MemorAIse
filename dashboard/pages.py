@@ -737,6 +737,10 @@ def chosen(project, after):
             a["known"] > 0 and f" {count(a['known'], 'item')} {'was' if a['known'] == 1 else 'were'} there already.", a["more"] > 0 and f" {a['more']} didn't fit. Import the file once more for the rest.", a["finished"] and " Everything in it is here, and nothing from it waits for you any more. You can delete the file, so that no agent goes on reading old items there."]
     if after.get("action") == "mark-important":                       # one click on a star is undone by another
         return "ids" in sent and h.p(role="status")[f"Marked {count(len(sent['ids']), 'item')} as important. ", a["changed"] and button("Undo", runs("mark-important", project=project, of=sent["of"], ids=a["changed"], important=False), ".link")]
+    if after.get("action") == "settle-doubles" and a.get("kept"):
+        k = a["kept"]
+        return h.p(role="status")[h.b[a["topic"]], " is an open question now. " if k["questions"] else " has this text as its current entry now. " if k["entries"] else [" changed in the meantime: ", h.a(href=project_link(project, "conflicts"))["choose on Conflicts"], ". "] if k["conflicts"] else " was there already. ",
+            "The other text is" if len(a["gone"]) == 1 else f"The other {len(a['gone'])} texts are", " under ", h.a(href=project_link(project, "questions&dropped"))["Dropped imports"], "."]
     if after.get("action") == "settle-doubles":
         return h.p(role="status")[f"Undone. {count(a['back'], 'item')} {'is' if a['back'] == 1 else 'are'} back as before." if "back" in a else [f"Removed {count(len(a['gone']) - len(a['made']), 'duplicate')}. ", a["stay"] > 0 and f"{count(a['stay'], 'topic')} {'has' if a['stay'] == 1 else 'have'} one text now, and {'waits' if a['stay'] == 1 else 'wait'} for you to keep or drop. ", a.get("differ", 0) > 0 and [f"{a['differ']} of them {'is' if a['differ'] == 1 else 'are'} on a topic that holds something else already: see ", h.a(href=project_link(project, "questions&clash"))["Clashes"], ". "], button("Undo", runs("settle-doubles", project=project, undo=a), ".link")]]
     if after.get("action") == "own-topics":
@@ -805,34 +809,51 @@ def doubles_tab(c, p, after):
         found = [x for x in some if x in text]
         return [h.mark[x] if x in found else x for x in re.split("(" + "|".join(map(re.escape, sorted(found, key=len, reverse=True))) + ")", text)] if found else text
 
+    fates = [h.span(".tag.stay")["Stays"], h.span(".tag.goes")["Will be removed"]]           # style.css shows the one that fits
+
     def one(g):
         items, key, entry = [waiting[n] for n in g["ids"]], key_of(g), g["entry"]
         several = len(g["topics"]) > 1 or entry and entry["topic"] != g["topics"][0]
         if g["changed"]:
             return h.section(".panel")[h.div(".row")[h.b[", ".join(g["topics"])], tag("Changed since", alert=True)], h.p(".note")["One of these was changed, kept or dropped after the search, or the current entry was. So what was suggested may no longer fit, and it can't be settled here. Look again to compare them as they are now."],
                 h.div(".two.versus")[(h.div[several and h.div[h.b[i["topic"]]], h.p(".text")[i["content"]]] for i in items)]]
+        ids, asks, all_ = [i["id"] for i in items], items[0]["kind"] == "question", "both" if len(items) == 2 else f"all {len(items)}"
         own = [x.rstrip(".") for x in g["added"]] + [x[:1].lower() + x[1:].rstrip(".") for x in g["added"]] + [x for pair in g["doubts"] for x in pair]
         longest = max(items, key=lambda i: len(i["content"]))
-        says = ("The current entry says this already, so nothing of it stays." if entry else "These may contradict each other in what is marked. Both are in the text below, so leave only what counts." if g["doubts"]
-            else "The longer text stays. What is marked is only in the other, so it was added." if g["added"] else "The longer text says it all, so it stays.")
+        says = ("The current entry says this already." if entry else "These may contradict each other in what is marked. Leave only what counts in the text below." if g["doubts"]
+            else "The text that stays. What is marked was only in the shorter one, so it was added." if g["added"] else "The text that stays")
         return h.section(".panel")[h.div(".row")[check(h.b[", ".join(g["topics"])], name="ids", value=key, checked=g["sure"] or bool(only)), several and tag("Different topics"), tag("May contradict", alert=True) if g["doubts"] else None], len(items) > 1 and soft(why_twice(items)),
             entry and several and h.input(type="hidden", name=f"entry-{key}", value=entry["topic"]),
-            h.div(".two.versus")[entry and h.div[h.div(".soft")["Current entry", several and [" on ", entry["topic"]]], h.p(".text")[entry["content"]]],
-                (h.div[several and h.div[h.b[i["topic"]]], h.p(".text")[marked(i["content"], own if i is not longest or g["doubts"] else [])], soft(found_in(i["found"], when(i["created_at"], "day"))),
+            h.div(".two.versus", data_stays=None if entry else f"text-{key}")[entry and h.div(".on")[h.div(".row.tight")[h.b["Current entry", several and [" on ", entry["topic"]]], fates], h.p(".text")[entry["content"]]],
+                (h.div({"class": {"on": not entry and i is longest}})[h.div(".row.tight")[several and h.b[i["topic"]], fates], h.p(".text")[marked(i["content"], own if i is not longest or g["doubts"] else [])], soft(found_in(i["found"], when(i["created_at"], "day"))),
                     not entry and button("Use only this one", {"data-set": json.dumps({f"text-{key}": i["content"]} | {f"topic-{key}": i["topic"]})}, ".link")] for i in items)],
             not entry and h.div(".fields")[titled("Topic for the text that stays", topic_list(c, project, f"topic-{key}", g["topics"][0], g["topics"]))],
-            h.p(".note")[says] if entry else with_rewrite(c, project, h.label[says, h.textarea(name=f"text-{key}", rows=str(min(12, 2 + g["text"].count("\n") + len(g["text"]) // 90)), maxlength=8000)[g["text"]]], f"text-{key}")]
+            h.p(".note")[says] if entry else with_rewrite(c, project, h.label[says, h.textarea(name=f"text-{key}", rows=str(min(12, 2 + g["text"].count("\n") + len(g["text"]) // 90)), maxlength=8000)[g["text"]]], f"text-{key}"),
+            h.div(".line", role="group", aria_label=f"What happens to {', '.join(g['topics'])}")[actions(g, ids, key, entry, asks, all_)]]
+
+    def actions(g, ids, key, entry, asks, all_):
+        """What can be done with one group. What was written in the others stays."""
+        then = goes(project_link(project, "tree&next")) if only else {}
+        does = lambda glyph, word, run, style="", what=None: h.button(".low" + style, run, type="button", title=what)[icon(glyph), word]
+        settle = lambda **v: runs("settle-doubles", project=project, only=key, **v) | then
+        apart = does("right-left", f"Keep {all_}" if not entry else "Keep both", {"data-alone": True} | opens("own-topics", project=project, ids=ids, beside=entry and entry["topic"]), what="Each under its own topic")
+        if not entry:
+            return [does("check", "Keep this question" if asks else "Keep this text", settle(keep=True) | {"data-taken": "replace-with-double"}, ".main", what="It becomes an open question, and the others are removed" if asks else "It becomes the current entry on its topic, and the others are removed"),
+                does("download", "Save for later", settle(), what="It waits under Imported, and the others are removed"), apart]
+        return [does("check", "Keep the current entry", settle(), ".main", what="The imported text is removed"),
+            len(ids) == 1 and does("rotate-left", "Replace it with the imported text", {"data-alone": True} | runs("edit-proposal", project=project, id=ids[0], topic=entry["topic"], kind=waiting[ids[0]]["kind"], content=waiting[ids[0]]["content"], keep=True, replaces=[entry["id"]]) | then, what="The version now stays in the history"),
+            does("pen", "Edit the current entry", {"data-alone": True} | opens("edit-beside", project=project, topic=entry["topic"], ids=ids)), apart]
     doubts, unsure, changed = (sum(x) for x in zip(*((bool(g["doubts"]) and g["sure"], not g["sure"], g["changed"]) for g in groups)))
     several = len(groups) > c.size
     here = project_link(project, "&".join(["doubles", *(w for w in c.rest.split("&") if w and not only)]))
 
     def page(some):
         """One page of the list. The button settles only what is ticked on it, and says so if there are more pages."""
-        return h.div({"data-values": True, "data-choices": True, "data-keeps": True})[h.div(".row.panel.stays.foot")[check("Select all on this page" if several else "Select all", data_all=True), h.span(".soft", data_count=True), button([icon("check"), "Remove the duplicates on this page" if several else "Remove the duplicates"], runs("settle-doubles", project=project) | goes(project_link(project, "tree&next") if only else here), ".main"), only and h.a(href=project_link(project, "tree&next"))["Back to the Decision tree"]],
+        return h.div({"data-values": True, "data-choices": True, "data-drafts": project})[h.div(".row.panel.stays.foot")[check("Select all on this page" if several else "Select all", data_all=True), h.span(".soft", data_count=True), button([icon("trash-can"), "Remove selected duplicates"], runs("settle-doubles", project=project) | goes(project_link(project, "tree&next") if only else here), ".danger"), only and h.a(href=project_link(project, "tree&next"))["Back to the Decision tree"], told],
             h.div(data_ticks=True)[map(one, some)]]
-    return [told, not only and made, not d["compared"] and warn("No search model compared them, so only equal texts were recognised, and all others were put together. See ", h.a(href=project_link(project, "settings&models"))["Local models"], "."),
-        h.p[h.b[f"{count(len(groups), 'group')} of imported items that say the same, or that a current entry says already. "], "One text of each stays, and you can change it below. The others go to Dropped imports, where you can bring them back.",
-            several and " The button settles only what is ticked on the page that you see.", doubts > 0 and f" {count(doubts, 'group')} may contain a contradiction, and {'comes' if doubts == 1 else 'come'} first.",
+    return [not only and made, not d["compared"] and warn("No search model compared them, so only equal texts were recognised, and all others were put together. See ", h.a(href=project_link(project, "settings&models"))["Local models"], "."),
+        h.p[h.b[f"{count(len(groups), 'group')} of imported items that say the same, or that a current entry says already. "], "One text of each stays, and you can change it below. The others go to Dropped imports, where you can bring them back. Settle each with its own buttons, or several at once: tick them and choose Remove selected duplicates.",
+            several and " That settles only what is ticked on the page that you see.", doubts > 0 and f" {count(doubts, 'group')} may contain a contradiction, and {'comes' if doubts == 1 else 'come'} first.",
             unsure > 0 and not only and f" {'The last one is' if unsure == 1 else f'The last {unsure} are'} not ticked, because the texts are only about the same thing.", changed > 0 and f" {count(changed, 'group')} changed after the search."],
         page(groups) if only else paged_here(c, project, "doubles", groups, page)]
 
@@ -859,12 +880,36 @@ def waiting_ones(c, project, ids):
     return found
 
 
-def own_topics(c, project, ids):
-    some = waiting_ones(c, project, ids)
-    topic = some[0]["topic"]
-    return ask("Keep them under their own topics", "Keep", runs("own-topics", project=project),
-        [[h.input(type="hidden", name="ids", value=str(i["id"]), data_list=True), field("Topic", "topics", value=topic if not n else f"{topic}-{n + 1}", maxlength=100, data_list=True), h.p(".text")[i["content"]]] for n, i in enumerate(some)],
+def own_topics(c, project, ids, beside=None, **_):
+    """beside: the topic of the current entry that stays as it is"""
+    some, names = waiting_ones(c, project, ids), [beside]
+    for i in some:
+        names.append(next(x for n in range(1, 99) if (x := i["topic"] if n == 1 else f"{i['topic']}-{n}") not in names))
+    return ask("Keep them under their own topics" if len(some) > 1 else "Keep it under its own topic", "Keep", runs("own-topics", project=project),
+        [[h.input(type="hidden", name="ids", value=str(i["id"]), data_list=True), field("Topic", "topics", value=names[n + 1], maxlength=100, data_list=True), h.p(".text")[i["content"]]] for n, i in enumerate(some)],
         text="A topic holds one entry, so give each a name that says what it is about.")
+
+
+def edit_beside(c, project, topic, ids):
+    """The current entry, to change it with what an imported text says. What is saved takes its place, and the imported one is settled with that."""
+    some, now = waiting_ones(c, project, ids), next((e for e in c.get("entries", project=project)["entries"] if e["topic"] == topic), None)
+    if not now:
+        raise c.problems("The current entry was retired in the meantime. Reload the page.")
+    return ask("Edit the current entry", "Save changes", runs("edit-proposal", project=project, id=ids[0], drop=ids[1:], topic=topic, kind=now["kind"], area=now.get("area", ""), keep=True, replaces=[now["id"]]),
+        with_rewrite(c, project, text_field("Text", "content", now["content"])), reason_field(now.get("reason", "")), [version(i["content"], i["reason"], above="The imported text:") for i in some],
+        name=topic, text="Your text becomes the current entry, and the old one stays in the history. The imported text is removed.")
+
+
+def replace_with_double(c, project, only, **d):
+    """Somebody wants to keep one text of a group of duplicates, but its topic has a current entry that says something else"""
+    topic = d.get(f"topic-{only}") or d["topic"]
+    now = next((e for e in c.get("entries", project=project)["entries"] if e["topic"] == topic), None)
+    if not now:
+        raise c.problems("The current entry was retired in the meantime. Try again.")
+    text = d[f"text-{only}"]
+    return ask("Replace the current entry?", "Replace it", runs("settle-doubles", project=project, only=only, keep=True, replaces=[now["id"]], **{f"text-{only}": text, f"topic-{only}": topic}),
+        h.div(".two.versus")[h.div[h.b["Current entry"], written("p", h.p(".text")[compared(now["content"], [text])], now.get("reason"), signed(now))], h.div(".on")[h.b["Your text"], h.p(".text")[compared(text, [now["content"]])]]],
+        name=topic, text="This topic has a current entry already, and a topic holds only one. It stays in the history. To keep both, cancel and choose another topic.")
 
 
 def merge_proposals(c, project, ids):
@@ -2506,7 +2551,7 @@ def help_page(c, name="", at="", *_):
 # ---------------------------------------------------------------- what the server calls
 
 PAGES = {"access": (access, False), "people": (people, True), "backups": (backups, True)}         # name -> the page, and whether it is for the admin alone
-WINDOWS = {"ask-agent": ask_agent, "drop-passing": drop_passing, "own-topics": own_topics, "merge-proposals": merge_proposals, "connect-computer": connect_computer, "new-project": new_project, "missing-agent": missing_agent, "details": details, "edit": edit, "retire": retire, "answer": answer, "work-item": work_item, "addressed": addressed, "drop-question": drop_question, "drop-imported": drop_imported,
+WINDOWS = {"ask-agent": ask_agent, "drop-passing": drop_passing, "own-topics": own_topics, "edit-beside": edit_beside, "replace-with-double": replace_with_double, "merge-proposals": merge_proposals, "connect-computer": connect_computer, "new-project": new_project, "missing-agent": missing_agent, "details": details, "edit": edit, "retire": retire, "answer": answer, "work-item": work_item, "addressed": addressed, "drop-question": drop_question, "drop-imported": drop_imported,
            "choose-issues": choose_issues, "choose-depends": choose_depends, "hold": hold, "disconnect-github": disconnect_github,
            "delete": delete, "delete-backups": delete_backups, "delete-old-backups": delete_old_backups, "allow": allow, "refuse": refuse, "other-computer": other_computer, "end-claim": end_claim, "settle": settle_conflict,  "edit-clearer": edit_clearer, "edit-overlap": edit_overlap, "settle-overlaps": settle_overlaps, "add-computer": add_computer, "choose-projects": choose_projects, "remove-computer": remove_computer, "remove-access": remove_access, "new-file": new_file, "project-file": project_file,
            "add-person": add_person, "change-access": change_access, "new-password": new_password, "remove-person": remove_person, "person-added": login_details("add-person"), "password-made": login_details("new-password")}
